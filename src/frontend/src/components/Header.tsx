@@ -1,5 +1,12 @@
-import React from 'react';
-import { Button, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
+import React, { useState } from 'react';
+import {
+  Button,
+  makeStyles,
+  mergeClasses,
+  MessageBar,
+  MessageBarBody,
+  tokens,
+} from '@fluentui/react-components';
 import { SignOut24Regular } from '@fluentui/react-icons';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useAuth } from '@/auth/AuthContext';
@@ -83,6 +90,21 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ isDarkMode, onThemeToggle }) => {
   const styles = useStyles();
   const { user, signOut } = useAuth();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const handleSignOut = async () => {
+    if (isSigningOut) return;
+    setIsSigningOut(true);
+    setLogoutError(null);
+    try {
+      await signOut();
+    } catch {
+      setLogoutError('Не удалось подтвердить выход. Проверьте соединение и повторите попытку.');
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   // Вкладки шапки: адрес страницы и подпись
   const navItems = [
@@ -93,40 +115,52 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onThemeToggle }) => 
   ];
 
   return (
-    <header className={styles.header}>
-      <div className={styles.userInfo}>
-        <span className={styles.userText}>{user?.full_name}</span>
-        {/* Группы может не быть: у преподавателя или если студент её не указал */}
-        {user?.group && <span className={styles.groupText}>{user.group}</span>}
-      </div>
+    <>
+      <header className={styles.header}>
+        <div className={styles.userInfo}>
+          <span className={styles.userText}>{user?.full_name}</span>
+          {/* Группы может не быть: у преподавателя или если студент её не указал */}
+          {user?.group && <span className={styles.groupText}>{user.group}</span>}
+        </div>
 
-      {/* Навигация сразу после имени */}
-      <nav className={styles.navContainer}>
-        {navItems.map((item) => (
-          // NavLink сам знает, открыта ли его страница, и передаёт это в isActive
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={({ isActive }) =>
-              mergeClasses(styles.navLink, isActive ? styles.navLinkActive : styles.navLinkInactive)
-            }
-          >
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
+        {/* Навигация сразу после имени */}
+        <nav className={styles.navContainer}>
+          {navItems.map((item) => (
+            // NavLink сам знает, открыта ли его страница, и передаёт это в isActive
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                mergeClasses(
+                  styles.navLink,
+                  isActive ? styles.navLinkActive : styles.navLinkInactive,
+                )
+              }
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
 
-      {/* Кнопки темы и выхода в правом углу */}
-      <div className={styles.rightSection}>
-        <ThemeToggle isDarkMode={isDarkMode} onThemeToggle={onThemeToggle} />
-        <Button
-          appearance="subtle"
-          icon={<SignOut24Regular />}
-          onClick={signOut}
-          aria-label="Выйти"
-          title="Выйти"
-        />
-      </div>
-    </header>
+        {/* Кнопки темы и выхода в правом углу */}
+        <div className={styles.rightSection}>
+          <ThemeToggle isDarkMode={isDarkMode} onThemeToggle={onThemeToggle} />
+          <Button
+            appearance="subtle"
+            icon={<SignOut24Regular />}
+            onClick={handleSignOut}
+            disabled={isSigningOut}
+            type="button"
+            aria-label="Выйти"
+            title="Выйти"
+          />
+        </div>
+      </header>
+      {logoutError && (
+        <MessageBar intent="error">
+          <MessageBarBody>{logoutError}</MessageBarBody>
+        </MessageBar>
+      )}
+    </>
   );
 };

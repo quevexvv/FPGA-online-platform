@@ -1,69 +1,87 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { getCurrentUser, login, logout } from '@/api/auth';
-import { ApiError, setApiSessionActive, subscribeToSessionExpired } from '@/api/client';
+import {
+  ApiConnectionError,
+  ApiError,
+  setApiSessionActive,
+  subscribeToSessionExpired,
+} from '@/api/client';
 import { User } from '@/types';
 
 interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
   sessionExpired: boolean;
+  startupError: string | null;
+  retrySession: () => void;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
-
-// Контекст делает данные о входе доступными
-// любому компоненту внутри AuthProvider
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export const AuthProvider: React.FC<{
-  children: React.ReactNode;
-}> = ({ children }) => {
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
-
+  const [startupError, setStartupError] = useState<string | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
   const isSigningOut = useRef(false);
 
-  // Проверяем сессию при запуске приложения
-  // и подписываемся на её истечение
+  // Подписка существует независимо от повторных проверок сессии.
+  useEffect(
+    () =>
+      subscribeToSessionExpired(() => {
+        setSessionExpired(!isSigningOut.current);
+        setUser(null);
+      }),
+    [],
+  );
+
+  // Только 401 (getCurrentUser возвращает null) означает отсутствие сессии.
+  // Остальные ошибки показываем отдельно и не подменяем формой входа.
   useEffect(() => {
     let active = true;
-
-    const unsubscribe = subscribeToSessionExpired(() => {
-      if (isSigningOut.current) return;
-
-      setSessionExpired(true);
-      setUser(null);
-    });
-
     getCurrentUser()
       .then((currentUser) => {
         if (!active) return;
-
+        if (
+          currentUser !== null &&
+          (typeof currentUser?.id !== 'string' ||
+            typeof currentUser.email !== 'string' ||
+            typeof currentUser.full_name !== 'string')
+        ) {
+          throw new ApiConnectionError('invalid-response');
+        }
         setApiSessionActive(currentUser !== null);
         setUser(currentUser);
+        setStartupError(null);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!active) return;
-
-        setApiSessionActive(false);
-        setUser(null);
+        setStartupError(
+          error instanceof ApiConnectionError
+            ? error.message
+            : error instanceof ApiError && error.status >= 500
+              ? 'Сервер временно не может проверить сессию'
+              : 'Не удалось проверить сессию',
+        );
       })
       .finally(() => {
-        if (active) {
-          setIsLoading(false);
-        }
+        if (active) setIsLoading(false);
       });
-
     return () => {
       active = false;
-      unsubscribe();
     };
-  }, []);
+  }, [reloadCount]);
+
+  const retrySession = () => {
+    setStartupError(null);
+    setIsLoading(true);
+    setReloadCount((count) => count + 1);
+  };
 
   const signIn = async (email: string, password: string) => {
     const currentUser = await login(email, password);
-
     setApiSessionActive(true);
     setSessionExpired(false);
     setUser(currentUser);
@@ -71,47 +89,35 @@ export const AuthProvider: React.FC<{
 
   const signOut = async () => {
     if (isSigningOut.current) return;
-
     isSigningOut.current = true;
-
     try {
-      await logout();
-    } catch (error) {
-      // Если сессия уже истекла, выход всё равно возможен
-      if (!(error instanceof ApiError && error.status === 401)) {
-        throw error;
+      try {
+        await logout();
+      } catch (error) {
+        // 401 подтверждает, что действующей сессии уже нет.
+        if (!(error instanceof ApiError && error.status === 401)) throw error;
       }
-    } finally {
+      // При сетевом сбое не выдаём неподтверждённый выход за успешный.
       setApiSessionActive(false);
       setSessionExpired(false);
       setUser(null);
+    } finally {
       isSigningOut.current = false;
     }
   };
 
   return (
     <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        sessionExpired,
-        signIn,
-        signOut,
-      }}
+      value={{ user, isLoading, sessionExpired, startupError, retrySession, signIn, signOut }}
     >
       {children}
     </AuthContext.Provider>
   );
 };
 
-// Хук для доступа к состоянию авторизации
 // eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = (): AuthContextValue => {
   const context = useContext(AuthContext);
-
-  if (!context) {
-    throw new Error('useAuth нужно использовать внутри AuthProvider');
-  }
-
+  if (!context) throw new Error('useAuth нужно использовать внутри AuthProvider');
   return context;
 };
