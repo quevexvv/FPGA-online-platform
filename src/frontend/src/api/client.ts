@@ -41,6 +41,45 @@ export const csrfStorage = {
   clear: () => sessionStorage.removeItem(CSRF_STORAGE_KEY),
 };
 
+let sessionVersion = 0;
+let hasActiveSession = false;
+
+const sessionExpiredListeners = new Set<() => void>();
+
+// Обновляем состояние сессии при входе или выходе
+export function setApiSessionActive(active: boolean) {
+  sessionVersion += 1;
+  hasActiveSession = active;
+
+  if (!active) {
+    try {
+      csrfStorage.clear();
+    } catch {
+      // Хранилище может быть недоступно
+    }
+  }
+}
+
+// Подписка на событие истечения сессии
+export function subscribeToSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+// Уведомляем приложение об истечении сессии
+function notifySessionExpired(requestVersion: number) {
+  if (!hasActiveSession || requestVersion !== sessionVersion) {
+    return;
+  }
+
+  setApiSessionActive(false);
+
+  sessionExpiredListeners.forEach((listener) => listener());
+}
+
 interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
@@ -87,12 +126,17 @@ async function readApiError(response: Response, signal: AbortSignal): Promise<Ap
 }
 
 // Получаем CSRF-токен из хранилища или восстанавливаем через API
-async function getCsrfToken(): Promise<string> {
+async function getCsrfToken(requestVersion: number): Promise<string> {
   const saved = csrfStorage.get();
 
   if (saved) return saved;
 
-  const result = await apiRequest<{ csrf_token: string } | null>('/auth/csrf');
+  const result = await sendRequest<{ csrf_token: string } | null>('/auth/csrf', {}, requestVersion);
+
+  // Не сохраняем токен, если сессия успела измениться
+  if (requestVersion !== sessionVersion) {
+    throw new ApiError(401, 'Сессия изменилась');
+  }
 
   const csrf_token = result?.csrf_token;
 
@@ -106,7 +150,11 @@ async function getCsrfToken(): Promise<string> {
 }
 
 // Выполняем один HTTP-запрос с ограничением времени ожидания
-async function sendRequest<T>(path: string, options: RequestOptions): Promise<T> {
+async function sendRequest<T>(
+  path: string,
+  options: RequestOptions,
+  requestVersion: number,
+): Promise<T> {
   const { method = 'GET', body, withCsrf = false } = options;
 
   const headers: Record<string, string> = {};
@@ -116,7 +164,11 @@ async function sendRequest<T>(path: string, options: RequestOptions): Promise<T>
   }
 
   if (withCsrf) {
-    headers['X-CSRF-Token'] = await getCsrfToken();
+    headers['X-CSRF-Token'] = await getCsrfToken(requestVersion);
+
+    if (requestVersion !== sessionVersion) {
+      throw new ApiError(401, 'Сессия изменилась');
+    }
   }
 
   const requestBody = body === undefined ? undefined : JSON.stringify(body);
@@ -169,20 +221,39 @@ async function sendRequest<T>(path: string, options: RequestOptions): Promise<T>
 
 // Общий способ обращения к API
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  try {
-    return await sendRequest<T>(path, options);
-  } catch (error) {
-    // Повторяем только при подтверждённой ошибке CSRF,
-    // а не при любом ответе 403
-    if (
-      options.withCsrf &&
-      error instanceof ApiError &&
-      error.status === 403 &&
-      error.message === 'Invalid CSRF token'
-    ) {
-      csrfStorage.clear();
+  const requestVersion = sessionVersion;
 
-      return sendRequest<T>(path, options);
+  try {
+    try {
+      return await sendRequest<T>(path, options, requestVersion);
+    } catch (error) {
+      // Повторяем запрос только при ошибке CSRF
+      // и только в пределах той же сессии
+      if (
+        requestVersion === sessionVersion &&
+        options.withCsrf &&
+        error instanceof ApiError &&
+        error.status === 403 &&
+        error.message === 'Invalid CSRF token'
+      ) {
+        csrfStorage.clear();
+
+        return await sendRequest<T>(path, options, requestVersion);
+      }
+
+      throw error;
+    }
+  } catch (error) {
+    // Ошибки входа, регистрации и ручного выхода
+    // не считаем автоматическим истечением сессии
+    if (
+      error instanceof ApiError &&
+      error.status === 401 &&
+      path !== '/auth/login' &&
+      path !== '/auth/register' &&
+      path !== '/auth/logout'
+    ) {
+      notifySessionExpired(requestVersion);
     }
 
     throw error;

@@ -18,9 +18,10 @@ import { ThemeToggle, type ThemeToggleProps } from '@/components/ThemeToggle';
 
 export const AuthPage: React.FC<ThemeToggleProps> = ({ isDarkMode, onThemeToggle }) => {
   const styles = useAuthStyles();
-  const { signIn } = useAuth();
+  const { signIn, sessionExpired } = useAuth();
   const location = useLocation();
 
+  // Получаем email после успешной регистрации
   const registeredEmail =
     typeof location.state?.registeredEmail === 'string' ? location.state.registeredEmail : '';
 
@@ -30,10 +31,11 @@ export const AuthPage: React.FC<ThemeToggleProps> = ({ isDarkMode, onThemeToggle
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (event: React.FormEvent) => {
-    // Без этого браузер перезагрузил бы страницу при отправке формы
+    // Предотвращаем перезагрузку страницы при отправке формы
     event.preventDefault();
     setError(null);
     setIsSubmitting(true);
+
     try {
       await signIn(email.trim(), password);
     } catch (err) {
@@ -62,10 +64,17 @@ export const AuthPage: React.FC<ThemeToggleProps> = ({ isDarkMode, onThemeToggle
           }
         />
 
-        {registeredEmail && (
-          <MessageBar intent="success">
-            <MessageBarBody>Аккаунт успешно создан. Теперь вы можете войти.</MessageBarBody>
+        {/* Предупреждение об истечении сессии имеет приоритет */}
+        {sessionExpired ? (
+          <MessageBar intent="warning">
+            <MessageBarBody>Сессия истекла. Пожалуйста, войдите снова.</MessageBarBody>
           </MessageBar>
+        ) : (
+          registeredEmail && (
+            <MessageBar intent="success">
+              <MessageBarBody>Аккаунт успешно создан. Теперь вы можете войти.</MessageBarBody>
+            </MessageBar>
+          )
         )}
 
         <form className={styles.form} onSubmit={handleSubmit}>
