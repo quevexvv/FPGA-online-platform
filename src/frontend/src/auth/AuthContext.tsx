@@ -26,12 +26,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [startupError, setStartupError] = useState<string | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
   const isSigningOut = useRef(false);
+  const expiredDuringSignOut = useRef(false);
 
   // Подписка существует независимо от повторных проверок сессии.
   useEffect(
     () =>
       subscribeToSessionExpired(() => {
-        setSessionExpired(!isSigningOut.current);
+        // Не открываем форму входа, пока старый запрос выхода ещё выполняется.
+        if (isSigningOut.current) {
+          expiredDuringSignOut.current = true;
+          return;
+        }
+        setSessionExpired(true);
         setUser(null);
       }),
     [],
@@ -90,12 +96,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     if (isSigningOut.current) return;
     isSigningOut.current = true;
+    expiredDuringSignOut.current = false;
     try {
       try {
         await logout();
       } catch (error) {
         // 401 подтверждает, что действующей сессии уже нет.
-        if (!(error instanceof ApiError && error.status === 401)) throw error;
+        if (!(error instanceof ApiError && error.status === 401) && !expiredDuringSignOut.current) {
+          throw error;
+        }
       }
       // При сетевом сбое не выдаём неподтверждённый выход за успешный.
       setApiSessionActive(false);
@@ -103,6 +112,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
     } finally {
       isSigningOut.current = false;
+      expiredDuringSignOut.current = false;
     }
   };
 

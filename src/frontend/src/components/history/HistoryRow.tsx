@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { makeStyles, mergeClasses, Spinner, tokens } from '@fluentui/react-components';
+import { Button, makeStyles, mergeClasses, Spinner, tokens } from '@fluentui/react-components';
 import {
   Checkmark12Filled,
   Clock12Regular,
@@ -9,6 +9,7 @@ import {
 } from '@fluentui/react-icons';
 import { Link } from 'react-router';
 import { getSubmissionRun } from '@/api/submissions';
+import { describeApiError } from '@/api/errorMessages';
 import { ResultTone, shortResult } from '@/components/report/reportResult';
 import { HistoryItem } from '@/hooks/useHistory';
 import { RunStatus } from '@/types';
@@ -82,26 +83,32 @@ const toneIcons: Record<ResultTone, React.ReactNode> = {
 // Статус одной проверки: загружаем один раз, без опроса.
 // Иначе каждая строка «в очереди» дёргала бы сервер раз в несколько секунд
 function useRunOnce(submissionId: string) {
-  const [state, setState] = useState<{ run: RunStatus | null; failed: boolean }>({
+  const [state, setState] = useState<{ run: RunStatus | null; error: string | null }>({
     run: null,
-    failed: false,
+    error: null,
   });
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
     let ignore = false;
     getSubmissionRun(submissionId)
       .then((run) => {
-        if (!ignore) setState({ run, failed: false });
+        if (!ignore) setState({ run, error: null });
       })
-      .catch(() => {
-        if (!ignore) setState({ run: null, failed: true });
+      .catch((error: unknown) => {
+        if (!ignore)
+          setState({ run: null, error: describeApiError(error, 'Статус не загрузился') });
       });
     return () => {
       ignore = true;
     };
-  }, [submissionId]);
+  }, [submissionId, reloadCount]);
 
-  return state;
+  const retry = () => {
+    setState({ run: null, error: null });
+    setReloadCount((count) => count + 1);
+  };
+  return { ...state, retry };
 }
 
 // «24.10.2026 18:40»
@@ -120,7 +127,7 @@ function formatDateTime(isoDate: string): string {
 // Строка таблицы истории. Статус проверки догружается сам, остальное есть сразу
 export const HistoryRow: React.FC<{ item: HistoryItem }> = ({ item }) => {
   const styles = useStyles();
-  const { run, failed } = useRunOnce(item.submission.id);
+  const { run, error, retry } = useRunOnce(item.submission.id);
   const result = run ? shortResult(run) : null;
   const tone: ResultTone = result?.tone ?? 'pending';
 
@@ -135,8 +142,17 @@ export const HistoryRow: React.FC<{ item: HistoryItem }> = ({ item }) => {
             {result.title}
           </span>
         )}
-        {!result && !failed && <Spinner size="extra-tiny" aria-label="Загружаем статус" />}
-        {failed && <span className={styles.muted}>Статус не загрузился</span>}
+        {!result && !error && <Spinner size="extra-tiny" aria-label="Загружаем статус" />}
+        {error && (
+          <>
+            <span className={styles.muted} title={error}>
+              Статус не загрузился
+            </span>{' '}
+            <Button size="small" appearance="subtle" onClick={retry}>
+              Повторить
+            </Button>
+          </>
+        )}
       </td>
       <td className={styles.cell}>
         {run?.state === 'finished' && run.elapsed_seconds > 0 ? (

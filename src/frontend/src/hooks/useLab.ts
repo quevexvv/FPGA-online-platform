@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiError } from '@/api/client';
+import { describeApiError } from '@/api/errorMessages';
 import { getLab } from '@/api/labs';
 import { LabDetail } from '@/types';
 
@@ -35,7 +36,10 @@ export function useLab(labId: string | undefined) {
         if (err instanceof ApiError && (err.status === 404 || err.status === 422)) {
           setState({ ...emptyState(labId), isNotFound: true });
         } else {
-          setState({ ...emptyState(labId), error: 'Не удалось загрузить задание' });
+          setState({
+            ...emptyState(labId),
+            error: describeApiError(err, 'Не удалось загрузить задание'),
+          });
         }
       });
 

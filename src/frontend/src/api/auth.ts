@@ -1,5 +1,23 @@
 import { User } from '@/types';
-import { ApiError, apiRequest, csrfStorage } from './client';
+import { ApiConnectionError, ApiError, apiRequest, csrfStorage } from './client';
+
+function isUser(value: unknown): value is User {
+  if (typeof value !== 'object' || value === null) return false;
+  const user = value as Partial<User>;
+  return (
+    typeof user.id === 'string' &&
+    typeof user.email === 'string' &&
+    typeof user.full_name === 'string' &&
+    (user.group === null || typeof user.group === 'string') &&
+    (user.role === 'student' || user.role === 'teacher') &&
+    typeof user.is_active === 'boolean' &&
+    typeof user.created_at === 'string'
+  );
+}
+function requireUser(value: unknown): User {
+  if (!isUser(value)) throw new ApiConnectionError('invalid-response');
+  return value;
+}
 
 interface RegistrationRequest {
   email: string;
@@ -7,13 +25,8 @@ interface RegistrationRequest {
   group: string | null;
   password: string;
 }
-
-// Регистрация нового пользователя без создания сессии
 export async function register(data: RegistrationRequest): Promise<User> {
-  return apiRequest<User>('/auth/register', {
-    method: 'POST',
-    body: data,
-  });
+  return requireUser(await apiRequest<unknown>('/auth/register', { method: 'POST', body: data }));
 }
 
 interface LoginResult {
@@ -27,14 +40,17 @@ export async function login(email: string, password: string): Promise<User> {
     method: 'POST',
     body: { email, password },
   });
+  if (!result || typeof result.csrf_token !== 'string' || !result.csrf_token)
+    throw new ApiConnectionError('invalid-response');
+  const user = requireUser(result.user);
   csrfStorage.set(result.csrf_token);
-  return result.user;
+  return user;
 }
 
 // Текущий пользователь по cookie сессии. null — если не вошёл или сессия истекла
 export async function getCurrentUser(): Promise<User | null> {
   try {
-    return await apiRequest<User>('/auth/me');
+    return requireUser(await apiRequest<unknown>('/auth/me'));
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       return null;

@@ -10,7 +10,8 @@ import {
 } from '@fluentui/react-components';
 import { Play20Filled } from '@fluentui/react-icons';
 import { Link, Navigate, useParams } from 'react-router';
-import { ApiError } from '@/api/client';
+import { ApiConnectionError, ApiError } from '@/api/client';
+import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
 import { useAuth } from '@/auth/AuthContext';
 import { submitSolution } from '@/api/submissions';
 import { useLab } from '@/hooks/useLab';
@@ -216,6 +217,23 @@ function clearDraft(key: string, submittedCode: string) {
   }
 }
 
+// Маркер возможной отправки переживает F5 и переход в историю в текущей вкладке.
+function readUncertainSubmission(key: string): boolean {
+  try {
+    return sessionStorage.getItem(key) === 'pending';
+  } catch {
+    return false;
+  }
+}
+function saveUncertainSubmission(key: string, uncertain: boolean) {
+  try {
+    if (uncertain) sessionStorage.setItem(key, 'pending');
+    else sessionStorage.removeItem(key);
+  } catch {
+    /* При недоступном хранилище предупреждение останется в состоянии страницы. */
+  }
+}
+
 // Время от сервера в UTC показываем в часовом поясе пользователя
 function formatTime(isoDate: string): string {
   return new Date(isoDate).toLocaleString('ru-RU', {
@@ -246,6 +264,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   const styles = useStyles();
   const [tab, setTab] = useState<EditorTab>('code');
   const draftKey = `workspace:draft:${userId}:${lab.id}`;
+  const uncertainKey = `workspace:uncertain:${userId}:${lab.id}`;
 
   // Сначала открываем черновик, затем последнюю отправку, затем шаблон
   const [initialCode] = useState(
@@ -257,7 +276,14 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   const [submitMessage, setSubmitMessage] = useState<string | null>(
     lastSubmission ? `Последняя отправка: ${formatTime(lastSubmission.created_at)}` : null,
   );
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submissionUncertain, setSubmissionUncertain] = useState(() =>
+    readUncertainSubmission(uncertainKey),
+  );
+  const [submitError, setSubmitError] = useState<string | null>(() =>
+    readUncertainSubmission(uncertainKey)
+      ? 'Предыдущая отправка могла сохраниться. Перед повторной отправкой проверьте историю.'
+      : null,
+  );
   // Последняя отправка: за её проверкой и следим
   const [submissionId, setSubmissionId] = useState<string | null>(lastSubmission?.id ?? null);
   const runStatus = useRunStatus(submissionId);
@@ -286,11 +312,32 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting || !code.trim()) return;
+    if (
+      submissionUncertain &&
+      !window.confirm(
+        'Предыдущая отправка могла сохраниться. Проверьте историю. Повторить отправку всё равно?',
+      )
+    )
+      return;
+    // Сохраняем текущий код до сетевого запроса. При ошибке черновик не удаляем.
+    saveDraft(draftKey, code);
+    // Если вкладку обновят до ответа, исход запроса тоже останется неопределённым.
+    saveUncertainSubmission(uncertainKey, true);
+    setSubmissionUncertain(false);
     setIsSubmitting(true);
     setSubmitMessage(null);
     setSubmitError(null);
     try {
       const submission = await submitSolution(lab.id, code);
+      if (
+        !submission ||
+        typeof submission.id !== 'string' ||
+        typeof submission.created_at !== 'string'
+      ) {
+        throw new ApiConnectionError('invalid-response');
+      }
+      saveUncertainSubmission(uncertainKey, false);
       clearDraft(draftKey, code);
       // Время от сервера в UTC, показываем в часовом поясе пользователя
       const time = new Date(submission.created_at).toLocaleTimeString('ru-RU', {
@@ -300,12 +347,27 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
       setSubmitMessage(`Решение отправлено в ${time}`);
       setSubmissionId(submission.id);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) {
+      const uncertain = isMutationOutcomeUnknown(err);
+      saveUncertainSubmission(uncertainKey, uncertain);
+      if (uncertain) {
+        setSubmissionUncertain(true);
+        setSubmitError(
+          `${describeApiError(err, 'Не удалось получить ответ')}. Решение могло сохраниться. Перед повторной отправкой проверьте историю.`,
+        );
+      } else if (
+        err instanceof ApiError &&
+        err.status === 403 &&
+        err.message === 'Only students can submit solutions'
+      ) {
         setSubmitError('Отправлять решения могут только студенты');
       } else if (err instanceof ApiError && err.status === 422) {
-        setSubmitError('Код не принят: он пустой или больше 64 КБ');
+        setSubmitError('Код не принят: проверьте, что он не пустой и не превышает 64 КБ');
+      } else if (err instanceof ApiError && err.status === 409) {
+        setSubmitError(
+          'Данные изменились. Проверьте историю и заново откройте задание перед повторной отправкой',
+        );
       } else {
-        setSubmitError('Не удалось отправить решение. Попробуйте ещё раз');
+        setSubmitError(describeApiError(err, 'Не удалось отправить решение. Попробуйте ещё раз'));
       }
     } finally {
       setIsSubmitting(false);
@@ -374,7 +436,11 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
               onClick={handleSubmit}
               disabled={isSubmitting || code.trim() === ''}
             >
-              {isSubmitting ? 'Отправляем...' : 'Отправить на проверку'}
+              {isSubmitting
+                ? 'Отправляем...'
+                : submissionUncertain
+                  ? 'Повторить отправку'
+                  : 'Отправить на проверку'}
             </Button>
             <div className={styles.steps}>
               <RunSteps states={getStepStates(run)} />
@@ -389,11 +455,17 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
             runError={runStatus.error}
             // Когда проверка закончилась, из терминала можно перейти к полному отчёту
             action={
-              finishedRunId &&
-              submissionId && (
-                <Link to={`/history/${submissionId}`} className={styles.reportLink}>
-                  Полный отчёт →
+              submissionUncertain ? (
+                <Link to="/history" className={styles.reportLink}>
+                  К истории →
                 </Link>
+              ) : (
+                finishedRunId &&
+                submissionId && (
+                  <Link to={`/history/${submissionId}`} className={styles.reportLink}>
+                    Полный отчёт →
+                  </Link>
+                )
               )
             }
           />
@@ -440,6 +512,15 @@ export const WorkspacePage: React.FC = () => {
       <div className={styles.stateMessage} role="alert">
         {error}
         <Button onClick={retry}>Повторить</Button>
+      </div>
+    );
+  }
+
+  if (latest.error) {
+    return (
+      <div className={styles.stateMessage} role="alert">
+        Не удалось загрузить последнюю отправку. {latest.error}
+        <Button onClick={latest.retry}>Повторить</Button>
       </div>
     );
   }
