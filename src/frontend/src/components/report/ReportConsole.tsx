@@ -34,10 +34,11 @@ const useStyles = makeStyles({
 
 // Консоль отчёта: строка на каждый открытый тест и итоги.
 // TODO: логи сборки и прошивки появятся, когда их начнёт отдавать сервер
-export const ReportConsole: React.FC<{ run: RunStatus | null; className?: string }> = ({
-  run,
-  className,
-}) => {
+export const ReportConsole: React.FC<{
+  run: RunStatus | null;
+  className?: string;
+  statusUnavailable?: boolean;
+}> = ({ run, className, statusUnavailable = false }) => {
   const styles = useStyles();
   const isFinished = run?.state === 'finished';
   const result = describeResult(run);
@@ -48,7 +49,13 @@ export const ReportConsole: React.FC<{ run: RunStatus | null; className?: string
         Консоль
       </h2>
       <ul className={styles.terminal}>
-        {!isFinished && <li className={styles.muted}>Результаты появятся после проверки</li>}
+        {!isFinished && (
+          <li className={styles.muted}>
+            {statusUnavailable
+              ? 'Статус проверки недоступен'
+              : 'Результаты появятся после проверки'}
+          </li>
+        )}
         {isFinished &&
           run.tests.map((test) => (
             <li key={test.vector_index} className={test.match ? styles.line : styles.bad}>

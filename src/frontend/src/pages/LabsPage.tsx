@@ -13,6 +13,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { getLabs } from '@/api/labs';
+import { describeApiError } from '@/api/errorMessages';
 import { LabItem, LabKind, LabSummary } from '@/types';
 import { StatusBadge } from '@/components/labs/StatusBadge';
 import { Deadline } from '@/components/labs/Deadline';
@@ -153,8 +154,8 @@ export const LabsPage: React.FC = () => {
       .then((data) => {
         if (!ignore) setLabs(data.map(toLabItem));
       })
-      .catch(() => {
-        if (!ignore) setError('Не удалось загрузить список лабораторных');
+      .catch((error: unknown) => {
+        if (!ignore) setError(describeApiError(error, 'Не удалось загрузить список лабораторных'));
       });
 
     return () => {

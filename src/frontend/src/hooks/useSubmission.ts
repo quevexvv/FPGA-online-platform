@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiError } from '@/api/client';
+import { describeApiError } from '@/api/errorMessages';
 import { getLab } from '@/api/labs';
 import { getSubmission } from '@/api/submissions';
 import { LabDetail, SubmissionDetail } from '@/types';
@@ -37,7 +38,10 @@ export function useSubmission(submissionId: string | undefined) {
         if (err instanceof ApiError && (err.status === 404 || err.status === 422)) {
           setState({ ...emptyState(submissionId), isNotFound: true });
         } else {
-          setState({ ...emptyState(submissionId), error: 'Не удалось загрузить отчёт' });
+          setState({
+            ...emptyState(submissionId),
+            error: describeApiError(err, 'Не удалось загрузить отчёт'),
+          });
         }
       }
     };

@@ -3,6 +3,8 @@ import {
   Button,
   makeStyles,
   mergeClasses,
+  MessageBar,
+  MessageBarBody,
   Spinner,
   Tab,
   TabList,
@@ -136,7 +138,7 @@ export const ReportPage: React.FC = () => {
   const { submissionId } = useParams();
   const { submission, lab, error, isNotFound, retry } = useSubmission(submissionId);
   // Тот же хук, что в рабочем пространстве: если проверка ещё идёт, отчёт обновится сам
-  const { run } = useRunStatus(submissionId ?? null);
+  const { run, isConnectionLost, error: runError } = useRunStatus(submissionId ?? null);
   const [tab, setTab] = useState<ReportTab>('report');
   // Выбранный тест. Пока не выбран, показываем первый непройденный
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -190,7 +192,22 @@ export const ReportPage: React.FC = () => {
         <span>{formatDateTime(submission.created_at)}</span>
       </div>
 
-      <ReportSummary run={run} />
+      {isConnectionLost && (
+        <MessageBar intent="warning">
+          <MessageBarBody>
+            Статус проверки временно недоступен. Повторяем запрос автоматически.
+            {run ? ' Показаны последние полученные данные.' : ''}
+          </MessageBarBody>
+        </MessageBar>
+      )}
+      {runError && (
+        <MessageBar intent="error">
+          <MessageBarBody>
+            {runError}.{run ? ' Показаны последние полученные данные.' : ''}
+          </MessageBarBody>
+        </MessageBar>
+      )}
+      {(run || (!isConnectionLost && !runError)) && <ReportSummary run={run} />}
 
       <TabList selectedValue={tab} onTabSelect={(_, data) => setTab(data.value as ReportTab)}>
         <Tab value="report">Отчёт</Tab>
@@ -217,13 +234,19 @@ export const ReportPage: React.FC = () => {
               <p className={styles.empty}>
                 {run?.state === 'finished'
                   ? 'Открытые примеры не запускались'
-                  : 'Появятся, когда проверка закончится'}
+                  : isConnectionLost || runError
+                    ? 'Результаты проверки пока недоступны'
+                    : 'Появятся, когда проверка закончится'}
               </p>
             )}
           </section>
 
           <ReportBoard className={mergeClasses(styles.card, styles.board)} run={run} test={test} />
-          <ReportConsole className={mergeClasses(styles.card, styles.console)} run={run} />
+          <ReportConsole
+            className={mergeClasses(styles.card, styles.console)}
+            run={run}
+            statusUnavailable={isConnectionLost || !!runError}
+          />
         </div>
       )}
 

@@ -30,8 +30,9 @@ function buildLines(
   const lines: LogLine[] = [];
 
   if (submitError) lines.push({ kind: 'error', text: submitError });
-  if (!submitMessage && !run && !runError) {
-    lines.push({ kind: 'muted', text: 'Напишите решение и нажмите «Отправить на проверку»' });
+  if (!submitMessage && !run && !runError && !isConnectionLost) {
+    if (!submitError)
+      lines.push({ kind: 'muted', text: 'Напишите решение и нажмите «Отправить на проверку»' });
     return lines;
   }
   if (submitMessage) lines.push({ kind: 'info', text: submitMessage });
@@ -91,7 +92,7 @@ function buildLines(
   }
 
   if (isConnectionLost) {
-    lines.push({ kind: 'status', text: 'Нет связи с сервером, пробуем снова...' });
+    lines.push({ kind: 'status', text: 'Статус проверки временно недоступен, пробуем снова...' });
   }
   return lines;
 }

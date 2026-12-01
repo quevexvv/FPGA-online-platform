@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiError } from '@/api/client';
+import { describeApiError, isTemporaryApiError } from '@/api/errorMessages';
 import { getSubmissionRun } from '@/api/submissions';
 import { RunStatus } from '@/types';
 
@@ -39,22 +40,22 @@ export function useRunStatus(submissionId: string | null) {
         // Пока проверка в очереди или идёт, спрашиваем снова через столько, сколько сказал сервер.
         // finished и not_started — конечные состояния, опрос заканчивается
         if (data.state === 'queued' || data.state === 'running') {
-          timerId = window.setTimeout(poll, (data.poll_after_seconds ?? 3) * 1000);
+          timerId = window.setTimeout(poll, Math.max(1, data.poll_after_seconds ?? 3) * 1000);
         }
       } catch (err) {
         if (stopped) return;
-        if (err instanceof ApiError && err.status === 401) {
-          setState({ ...emptyState(submissionId), error: 'Сессия истекла. Войдите заново' });
-        } else if (err instanceof ApiError && err.status === 404) {
-          setState({ ...emptyState(submissionId), error: 'Отправка не найдена' });
-        } else {
-          // Последний известный статус этой отправки оставляем на экране
-          setState((prev) => ({
-            ...(prev.submissionId === submissionId ? prev : emptyState(submissionId)),
-            isConnectionLost: true,
-          }));
-          timerId = window.setTimeout(poll, RETRY_DELAY_MS);
-        }
+        const temporary = isTemporaryApiError(err);
+        const message =
+          err instanceof ApiError && err.status === 404
+            ? 'Отправка не найдена'
+            : describeApiError(err, 'Не удалось получить статус проверки');
+        // Сохраняем последний известный статус и повторяем только безопасный GET.
+        setState((prev) => ({
+          ...(prev.submissionId === submissionId ? prev : emptyState(submissionId)),
+          isConnectionLost: temporary,
+          error: temporary ? null : message,
+        }));
+        if (temporary) timerId = window.setTimeout(poll, RETRY_DELAY_MS);
       }
     };
 

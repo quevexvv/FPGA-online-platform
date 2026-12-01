@@ -4,6 +4,7 @@ import { Navigate, Route, Routes } from 'react-router';
 import { customLightTheme, customDarkTheme } from '@/theme/themes';
 import { AuthPage } from '@/pages/AuthPage';
 import { RegistrationPage } from '@/pages/RegistrationPage';
+import { ServerUnavailablePage } from '@/pages/ServerUnavailablePage';
 import { Header } from '@/components/Header';
 import { LabsPage } from '@/pages/LabsPage';
 import { HistoryPage } from '@/pages/HistoryPage';
@@ -70,7 +71,7 @@ const useStyles = makeStyles({
 export const App: React.FC = () => {
   const styles = useStyles();
   const [isDarkMode, setIsDarkMode] = useState(readTheme);
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, startupError, retrySession } = useAuth();
 
   function handleThemeToggle() {
     const nextIsDarkMode = !isDarkMode;
@@ -107,6 +108,13 @@ export const App: React.FC = () => {
         <div className={styles.loadingScreen}>
           <Spinner label="Загрузка..." />
         </div>
+      ) : startupError ? (
+        <ServerUnavailablePage
+          message={startupError}
+          onRetry={retrySession}
+          isDarkMode={isDarkMode}
+          onThemeToggle={handleThemeToggle}
+        />
       ) : !user ? (
         <Routes>
           <Route
@@ -128,7 +136,7 @@ export const App: React.FC = () => {
           <Header isDarkMode={isDarkMode} onThemeToggle={handleThemeToggle} />
 
           {/* Тело страниц */}
-          <main style={{ flex: 1, overflow: 'hidden' }}>
+          <main style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
             {/* Какую страницу показать, решает адрес в браузере.
                 Пока загружается файл страницы, Suspense показывает индикатор */}
             <Suspense fallback={<Spinner className={styles.pageSpinner} label="Загрузка..." />}>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getLabs } from '@/api/labs';
+import { describeApiError } from '@/api/errorMessages';
 import { getLabSubmissions } from '@/api/submissions';
 import { SubmissionSummary } from '@/types';
 
@@ -43,8 +44,8 @@ export function useHistory() {
             (a, b) => Date.parse(b.submission.created_at) - Date.parse(a.submission.created_at),
           );
         if (!ignore) setItems(all);
-      } catch {
-        if (!ignore) setError('Не удалось загрузить историю');
+      } catch (error) {
+        if (!ignore) setError(describeApiError(error, 'Не удалось загрузить историю'));
       }
     };
     load();
