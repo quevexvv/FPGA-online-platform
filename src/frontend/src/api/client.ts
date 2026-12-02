@@ -44,6 +44,11 @@ export const csrfStorage = {
 let sessionVersion = 0;
 let hasActiveSession = false;
 
+// Версия локальной сессии для защиты от запоздавших ответов API.
+export function getApiSessionVersion(): number {
+  return sessionVersion;
+}
+
 const sessionExpiredListeners = new Set<() => void>();
 
 // Обновляем состояние сессии при входе или выходе
@@ -81,7 +86,7 @@ function notifySessionExpired(requestVersion: number) {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH';
   body?: unknown;
   withCsrf?: boolean;
 }

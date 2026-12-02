@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { getCurrentUser, login, logout } from '@/api/auth';
+import { getCurrentUser, login, logout, updateStudyGroup } from '@/api/auth';
 import {
   ApiConnectionError,
   ApiError,
+  getApiSessionVersion,
   setApiSessionActive,
   subscribeToSessionExpired,
 } from '@/api/client';
@@ -16,6 +17,8 @@ interface AuthContextValue {
   retrySession: () => void;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  updateGroup: (group: string | null) => Promise<User>;
+  refreshProfile: () => Promise<User>;
 }
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -27,6 +30,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [reloadCount, setReloadCount] = useState(0);
   const isSigningOut = useRef(false);
   const expiredDuringSignOut = useRef(false);
+  const pendingProfileVersion = useRef<number | null>(null);
 
   // Подписка существует независимо от повторных проверок сессии.
   useEffect(
@@ -116,9 +120,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  // Обновляем профиль только по ответу сервера и только в той же сессии.
+  const syncProfile = async (request: () => Promise<User | null>): Promise<User> => {
+    if (!user || isSigningOut.current) {
+      throw new Error('Нет действующей сессии для обновления профиля');
+    }
+
+    const version = getApiSessionVersion();
+    if (pendingProfileVersion.current === version) {
+      throw new Error('Запрос профиля уже выполняется');
+    }
+
+    pendingProfileVersion.current = version;
+    try {
+      const currentUser = await request();
+      if (getApiSessionVersion() !== version) {
+        throw new Error('Сессия изменилась во время запроса');
+      }
+      if (!currentUser) {
+        throw new ApiError(401, 'Authentication required');
+      }
+      if (currentUser.id !== user.id) {
+        throw new ApiConnectionError('invalid-response');
+      }
+      setUser(currentUser);
+      return currentUser;
+    } finally {
+      if (pendingProfileVersion.current === version) {
+        pendingProfileVersion.current = null;
+      }
+    }
+  };
+
+  const updateGroup = (group: string | null) => syncProfile(() => updateStudyGroup(group));
+
+  // Читаем актуальный профиль, если результат сохранения неизвестен.
+  const refreshProfile = () => syncProfile(getCurrentUser);
+
   return (
     <AuthContext.Provider
-      value={{ user, isLoading, sessionExpired, startupError, retrySession, signIn, signOut }}
+      value={{
+        user,
+        isLoading,
+        sessionExpired,
+        startupError,
+        retrySession,
+        signIn,
+        signOut,
+        updateGroup,
+        refreshProfile,
+      }}
     >
       {children}
     </AuthContext.Provider>

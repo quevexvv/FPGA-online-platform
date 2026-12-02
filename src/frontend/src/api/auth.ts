@@ -59,6 +59,17 @@ export async function getCurrentUser(): Promise<User | null> {
   }
 }
 
+// Изменение или удаление группы. Сервер возвращает актуальный профиль.
+export async function updateStudyGroup(group: string | null): Promise<User> {
+  return requireUser(
+    await apiRequest<unknown>('/auth/me', {
+      method: 'PATCH',
+      body: { group },
+      withCsrf: true,
+    }),
+  );
+}
+
 // Выход. CSRF-токен apiRequest подставит сам, даже в новой вкладке
 export async function logout(): Promise<void> {
   try {
