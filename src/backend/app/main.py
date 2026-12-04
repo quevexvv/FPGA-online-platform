@@ -58,7 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response = await call_next(request)
         if (
             request.url.path == "/submissions"
-            or request.url.path.startswith(("/auth/", "/submissions/"))
+            or request.url.path.startswith(("/auth/", "/admin/", "/submissions/"))
             or (
                 request.url.path.startswith("/labs/")
                 and request.url.path.rstrip("/").endswith("/submissions")
