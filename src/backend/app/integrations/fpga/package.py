@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.session import create_database_engine
 from app.modules.auth.models import AuthSession  # noqa: F401
-from app.modules.labs.models import Lab
+from app.modules.labs.models import Lab, LabVersion, RunVersion
 from app.modules.runs.models import Run
 from app.modules.submissions.models import Submission
 from app.modules.submissions.schemas import SubmissionCreate
@@ -53,9 +53,13 @@ def prepare_package(db: Session, run_id: UUID, bindings: LabBindings) -> JobPack
         raise ValueError("Run has no source submission")
     lab = db.get(Lab, submission.lab_id)
     target = bindings.labs.get(submission.lab_id)
+    pinned = db.get(RunVersion, run.id)
+    if pinned:
+        version = db.get(LabVersion, pinned.version_id)
+        target = LabTarget(kind=version.content["kind"], test_set=f"lab-{version.id}")
     if lab is None or target is None:
         raise ValueError("Laboratory has no trusted FPGA configuration")
-    if target.kind != lab.kind:
+    if not pinned and target.kind != lab.kind:
         raise ValueError("FPGA configuration does not match laboratory kind")
     source = SubmissionCreate(source_code=submission.source_code).source_code.encode("utf-8")
     return JobPackage(
