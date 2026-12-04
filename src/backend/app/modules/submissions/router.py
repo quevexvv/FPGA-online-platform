@@ -89,10 +89,11 @@ def get_submission(submission_id: UUID, user: CurrentUser, db: Db):
 )
 def download_source(submission_id: UUID, user: CurrentUser, db: Db):
     submission = service.get_submission(db, user.id, submission_id)
+    extension = "sv" if submission.language == "systemverilog" else "v"
     return PlainTextResponse(
         submission.source_code,
         headers={
-            "Content-Disposition": f'attachment; filename="submission-{submission.id}.v"',
+            "Content-Disposition": f'attachment; filename="submission-{submission.id}.{extension}"',
             "X-Content-Type-Options": "nosniff",
         },
     )
