@@ -39,6 +39,14 @@ class JobPackage:
     manifest: dict
     source: bytes
 
+    @property
+    def source_name(self):
+        return (
+            "student_top.sv"
+            if self.manifest.get("language") == "systemverilog"
+            else "student_top.v"
+        )
+
 
 def prepare_package(db: Session, run_id: UUID, bindings: LabBindings) -> JobPackage:
     run = db.get(Run, run_id)
@@ -62,14 +70,19 @@ def prepare_package(db: Session, run_id: UUID, bindings: LabBindings) -> JobPack
     if not pinned and target.kind != lab.kind:
         raise ValueError("FPGA configuration does not match laboratory kind")
     source = SubmissionCreate(source_code=submission.source_code).source_code.encode("utf-8")
+    systemverilog = submission.language == "systemverilog"
     return JobPackage(
         run_id=run.id,
         manifest={
-            "schema_version": 1,
+            **(
+                {"schema_version": 2, "language": "systemverilog"}
+                if systemverilog
+                else {"schema_version": 1}
+            ),
             "run_id": str(run.id),
             "top": "student_top",
             "kind": target.kind,
-            "sources": ["src/student_top.v"],
+            "sources": ["src/student_top.sv" if systemverilog else "src/student_top.v"],
             "test_set": target.test_set,
         },
         source=source,
@@ -85,7 +98,7 @@ def export_package(package: JobPackage, output_dir: Path) -> Path:
     destination.mkdir(mode=0o700)
     try:
         (destination / "src").mkdir(mode=0o700)
-        with (destination / "src/student_top.v").open("xb") as stream:
+        with (destination / "src" / package.source_name).open("xb") as stream:
             stream.write(package.source)
         with (destination / "manifest.json").open("x", encoding="utf-8") as stream:
             json.dump(package.manifest, stream, ensure_ascii=False, indent=2)
