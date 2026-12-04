@@ -151,6 +151,7 @@ class PublicError(BaseModel):
 
 
 class RunPublic(BaseModel):
+    queue_position: int | None = None
     submission_id: UUID
     run_id: UUID | None
     state: Literal["not_started", "queued", "running", "finished"]
