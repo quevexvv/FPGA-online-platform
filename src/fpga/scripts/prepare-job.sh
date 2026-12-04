@@ -35,6 +35,10 @@ test_set=$(jq -r '.test_set' <<< "$manifest")
 kind=$(jq -r '.kind' <<< "$manifest")
 language=$(jq -r '.language // "verilog"' <<< "$manifest")
 vectors=$project/testsets/$test_set.json
+if [[ $mode == hardware && $test_set == lab-* ]]; then
+    vectors=$work/test-set.json
+    python3 "$project/scripts/published-vectors.py" "$test_set" "$kind" "$vectors" || exit $?
+fi
 if [[ $mode == mock ]]; then
     case "$test_set:$kind" in
         counter-v1:sequential|combinational-v1:combinational) ;;
@@ -129,7 +133,7 @@ fi
 mkdir -- "$work/hdl" "$work/quartus"
 cp -- "${wrapper_files[@]}" "$work/hdl/"
 cp -- "$project/quartus/wrapper_base.qsf" "$project/quartus/wrapper.sdc" "$work/quartus/"
-cp -- "$vectors" "$work/test-set.json"
+[[ $vectors == "$work/test-set.json" ]] || cp -- "$vectors" "$work/test-set.json"
 printf '%s\n' 'QUARTUS_VERSION = "23.1"' 'PROJECT_REVISION = "job"' > "$work/quartus/job.qpf"
 {
     printf '%s\n' 'source wrapper_base.qsf' 'set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files'
