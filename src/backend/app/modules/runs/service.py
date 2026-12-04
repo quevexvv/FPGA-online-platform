@@ -3,7 +3,7 @@ from typing import get_args
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.modules.labs.models import RunVersion
@@ -137,7 +137,29 @@ def get_run(db: Session, user_id: UUID, submission_id: UUID) -> RunPublic:
         .order_by(Run.created_at.desc(), Run.id.desc())
         .limit(1)
     )
-    return public_run(submission_id, run)
+    result = public_run(submission_id, run)
+    if run and result.state == "queued" and run.mode == "hardware":
+        active = Run.status_snapshot["state"].as_string().is_not(None)
+        older = or_(
+            Run.created_at < run.created_at, and_(Run.created_at == run.created_at, Run.id < run.id)
+        )
+        ahead = (
+            or_(active, older)
+            if run.queue_claimed_at
+            else or_(Run.queue_claimed_at.is_not(None), active, older)
+        )
+        result.queue_position = 1 + db.scalar(
+            select(func.count())
+            .select_from(Run)
+            .where(
+                Run.id != run.id,
+                Run.mode == "hardware",
+                Run.withdrawn_at.is_(None),
+                Run.result_snapshot["status"].as_string().is_(None),
+                ahead,
+            )
+        )
+    return result
 
 
 def public_run(submission_id: UUID, run: Run | None) -> RunPublic:
