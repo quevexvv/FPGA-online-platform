@@ -146,3 +146,8 @@ class DispatcherClient:
         if result.run_id != run_id or result.mode != mode:
             raise DispatchError("Dispatcher result identity does not match the backend")
         return result
+
+    def cleanup(self, run_id: UUID) -> None:
+        reply = self._command(["cleanup", "--run-id", str(run_id)])
+        if reply != {"run_id": str(run_id), "state": "cleaned", "schema_version": 1}:
+            raise DispatchError("Dispatcher did not confirm cleanup")
