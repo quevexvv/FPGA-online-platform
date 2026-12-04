@@ -204,7 +204,7 @@ preparation=0
 bash "$project/scripts/prepare-job.sh" "$pending/upload" "$ready/work" "$run_id" "$mode" || preparation=$?
 # Invalid HDL is a completed submission. Invalid packages remain unregistered.
 case "$preparation" in
-    0|3) ;;
+    0|3|4|5) ;;
     *) exit "$preparation" ;;
 esac
 cp -R -- "$pending/upload" "$ready/input"
@@ -218,6 +218,13 @@ publish_run_status "$ready/output" "$run_id" "$mode" '' starting dispatch
 if [[ $preparation == 3 ]]; then
     publish_run_result "$ready/output" "$run_id" "$mode" '' invalid_input validating \
         hdl_invalid 'HDL violates the source rules or required student_top interface'
+    rm -f -- "$ready/work/test-set.json"
+    rmdir -- "$ready/work"
+elif [[ $preparation == 4 || $preparation == 5 ]]; then
+    reason=test_set_invalid
+    [[ $preparation != 4 ]] || reason=test_set_unavailable
+    publish_run_result "$ready/output" "$run_id" "$mode" '' internal_error validating \
+        "$reason" 'Published test set could not be loaded'
     rmdir -- "$ready/work"
 fi
 
