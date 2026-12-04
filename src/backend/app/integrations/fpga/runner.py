@@ -24,6 +24,7 @@ from app.integrations.fpga.logs import read_public_logs
 from app.integrations.fpga.package import LabBindings, prepare_package, read_bindings
 from app.modules.bookings.models import Booking, LabPolicy, RunBooking
 from app.modules.bookings.service import now_utc
+from app.modules.groups.service import assigned_deadlines
 from app.modules.labs.models import RunVersion
 from app.modules.runs.models import PendingCleanup, Run
 from app.modules.runs.service import (
@@ -70,6 +71,9 @@ def advance_run(
                 cutoff = utc(booking.ends_at)
                 if rule and rule.deadline:
                     cutoff = min(cutoff, utc(rule.deadline))
+                assigned = assigned_deadlines(db, booking.user_id).get(booking.lab_id)
+                if assigned:
+                    cutoff = min(cutoff, utc(assigned))
                 if utc(booking.starts_at) <= now_utc() < cutoff:
                     cutoff_us = int(cutoff.timestamp() * 1_000_000)
             if cutoff_us is None:
