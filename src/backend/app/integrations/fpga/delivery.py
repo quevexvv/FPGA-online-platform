@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -32,6 +33,15 @@ class DeliveryManifest(LabTarget):
     run_id: UUID
     top: Literal["student_top"]
     sources: tuple[Literal["src/student_top.v"]]
+
+
+class SystemVerilogManifest(DeliveryManifest):
+    schema_version: Literal[2]
+    language: Literal["systemverilog"]
+    sources: tuple[Literal["src/student_top.sv"]]
+
+
+manifest_schema = TypeAdapter(DeliveryManifest | SystemVerilogManifest)
 
 
 class AlreadyRegisteredError(ValueError):
@@ -93,12 +103,10 @@ def verify_existing_upload(path: Path, package: JobPackage) -> None:
         require_directory(path / "src")
         if {p.name for p in path.iterdir()} != {"manifest.json", "src"}:
             raise ValueError("Unexpected package files")
-        if {p.name for p in (path / "src").iterdir()} != {"student_top.v"}:
+        if {p.name for p in (path / "src").iterdir()} != {package.source_name}:
             raise ValueError("Unexpected source files")
-        manifest = DeliveryManifest.model_validate_json(
-            read_regular_file(path / "manifest.json", 4096)
-        )
-        source = read_regular_file(path / "src/student_top.v", MAX_SOURCE_BYTES)
+        manifest = manifest_schema.validate_json(read_regular_file(path / "manifest.json", 4096))
+        source = read_regular_file(path / "src" / package.source_name, MAX_SOURCE_BYTES)
         if manifest.model_dump(mode="json") != package.manifest or source != package.source:
             raise ValueError("Package contents differ")
     except (OSError, ValueError) as exc:
@@ -115,7 +123,7 @@ def deliver_package(
         raise RuntimeError("Local FPGA delivery requires the Linux dispatcher host")
     if not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= 300:
         raise ValueError("Lock timeout must be between 0 and 300 seconds")
-    manifest = DeliveryManifest.model_validate(package.manifest)
+    manifest = manifest_schema.validate_python(package.manifest)
     run_id = UUID(str(package.run_id))
     if manifest.run_id != run_id:
         raise ValueError("Package run ID does not match manifest")
