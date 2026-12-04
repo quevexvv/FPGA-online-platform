@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.modules.labs.models import RunVersion
 from app.modules.runs.models import Run
 from app.modules.runs.schemas import (
     ExecutorResult,
@@ -57,7 +58,7 @@ def configure_public_vectors(db: Session, run_id: UUID, indices: list[int]) -> N
     allowed = sorted(set(indices))
     if run.public_vector_indices == allowed:
         return
-    if run.status_snapshot is not None:
+    if db.get(RunVersion, run_id) is not None or run.status_snapshot is not None:
         raise ValueError("Test visibility cannot change after execution starts")
     run.public_vector_indices = allowed
     db.flush()
