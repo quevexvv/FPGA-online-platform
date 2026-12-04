@@ -19,6 +19,7 @@ from app.modules.bookings.schemas import (
     Progress,
     Slot,
 )
+from app.modules.labs.models import AuthoredLab
 from app.modules.users.models import User, UserRole
 
 
@@ -58,6 +59,9 @@ def cancel(booking_id: UUID, user: Current, db: Db):
 def configure(lab_id: UUID, data: Policy, user: Current, db: Db):
     if user.role != UserRole.teacher:
         raise HTTPException(403, "Teacher role required")
+    authored = db.get(AuthoredLab, lab_id)
+    if authored and authored.owner_id != user.id:
+        raise HTTPException(404, "Laboratory not found")
     return service.set_policy(db, lab_id, data)
 
 
