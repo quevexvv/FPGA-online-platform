@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.bookings.models import Board, Booking, LabPolicy
 from app.modules.bookings.schemas import FreeInterval, Interval, Policy, Progress, Slot
+from app.modules.groups.service import assigned_deadlines
 from app.modules.labs.models import Lab
 from app.modules.labs.service import get_lab
 from app.modules.runs.models import Run
@@ -56,10 +57,14 @@ def progress(db: Session, user_id: UUID, now: datetime) -> list[Progress]:
         ),
         default=None,
     )
+    deadlines = assigned_deadlines(db, user_id)
     result = []
     for lab, rule in rows:
         pos = rule.position if rule else 0
         deadline = utc(rule.deadline) if rule and rule.deadline else None
+        if deadlines.get(lab.id):
+            assigned = utc(deadlines[lab.id])
+            deadline = min(deadline, assigned) if deadline else assigned
         reason = None
         if deadline and now >= deadline:
             reason = "deadline"
