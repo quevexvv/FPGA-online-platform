@@ -97,3 +97,49 @@ def test_publish_pin_revise_and_retry(school):
         )
         with pytest.raises(ValueError):
             configure_public_vectors(db, run_id, [3])
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+def test_dispatcher_registers_catalog_failure_before_hardware(
+    school, tmp_path, monkeypatch, malformed
+):
+    from pathlib import Path
+
+    from app.integrations.fpga.client import DispatcherClient
+    from app.integrations.fpga.runner import advance_run
+
+    http, login, root = school
+    h = login("teacher")
+    created = http.post("/teacher/labs", json=lesson(), headers=h).json()
+    lab_id, revision = created["lab_id"], created["draft_id"]
+    assert (
+        http.post(
+            f"/teacher/labs/{lab_id}/publish", json={"draft_id": revision}, headers=h
+        ).status_code
+        == 200
+    )
+    h = login("student")
+    open_test_window(http, UUID(lab_id))
+    attempt = http.post(
+        f"/labs/{lab_id}/submissions",
+        headers=h,
+        json={"source_code": "module student_top; endmodule"},
+    ).json()["id"]
+    run = UUID(http.get(f"/submissions/{attempt}/run").json()["run_id"])
+    file = root / f"lab-{revision}.json"
+    if malformed:
+        file.write_text("[]")
+    else:
+        file.unlink()
+    jobs = tmp_path / "jobs"
+    (jobs / "incoming").mkdir(parents=True)
+    monkeypatch.setenv("PUBLISHED_TESTS_DIR", str(root))
+    executable = Path(__file__).resolve().parents[2] / "fpga/bin/fpga-dispatch"
+    client = DispatcherClient(executable, jobs, launch="manual")
+    engine = http.app.state.session_factory.kw["bind"]
+    assert advance_run(engine, client, LabBindings(schema_version=1, labs={}), run) == "finished"
+    result = client.result(run, "hardware")
+    assert result.status == "internal_error" and not result.hardware_verified
+    assert result.error.code == ("test_set_invalid" if malformed else "test_set_unavailable")
+    assert result.error.stage == "validating" and result.summary.executed == 0
+    assert client.submit(run, "hardware").disposition == "existing"
