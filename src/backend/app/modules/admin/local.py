@@ -4,11 +4,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.main import create_app
 from app.modules.admin.router import router
+from app.modules.groups.router import local_router
 
 
 def create_local_app(settings=None):
     app = create_app(settings)
     app.include_router(router)
+    app.include_router(local_router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     return app
 
