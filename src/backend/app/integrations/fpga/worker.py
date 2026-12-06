@@ -1,7 +1,7 @@
 import argparse
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy import or_, select
@@ -17,7 +17,7 @@ from app.integrations.fpga.package import LabBindings, read_bindings
 from app.integrations.fpga.runner import advance_run, positive_seconds
 from app.modules.bookings.board import heartbeat
 from app.modules.labs.models import RunVersion
-from app.modules.runs.models import Run
+from app.modules.runs.models import PendingCleanup, Run
 from app.modules.submissions.models import Submission
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,27 @@ def queue_step(engine: Engine, client: DispatcherClient, bindings: LabBindings):
             raise
 
 
+def cleanup_step(engine, client):
+    now = datetime.now(timezone.utc)
+    with Session(engine) as db, db.begin():
+        entry = db.scalar(
+            select(PendingCleanup)
+            .where(PendingCleanup.retry_at <= now)
+            .order_by(PendingCleanup.retry_at, PendingCleanup.run_id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if entry is None:
+            return
+        run_id = entry.run_id
+        entry.retry_at = now + timedelta(minutes=1)
+    client.cleanup(run_id)
+    with Session(engine) as db, db.begin():
+        entry = db.get(PendingCleanup, run_id)
+        if entry is not None:
+            db.delete(entry)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Process the queue for one local FPGA board")
     parser.add_argument("--bindings", type=Path, required=True)
@@ -72,11 +93,15 @@ def main():
     try:
         while True:
             try:
+                cleanup_step(engine, client)
+            except (DispatchError, OSError, ValueError, SQLAlchemyError) as exc:
+                logger.warning("Cleanup pending: %s", type(exc).__name__)
+            try:
                 heartbeat(engine, client)
                 step = queue_step(engine, client, bindings)
                 if step and step[1] == "finished":
                     logger.info("Finished run %s", step[0])
-                    continue
+                    # Poll interval also bounds retries while another operator owns the board.
             except (DispatchError, OSError, ValueError, SQLAlchemyError) as exc:
                 logger.warning("Queue will retry: %s", type(exc).__name__)
             time.sleep(args.poll_interval)

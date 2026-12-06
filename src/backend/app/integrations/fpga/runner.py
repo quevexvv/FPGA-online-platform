@@ -24,8 +24,14 @@ from app.integrations.fpga.logs import read_public_logs
 from app.integrations.fpga.package import LabBindings, prepare_package, read_bindings
 from app.modules.bookings.models import Booking, LabPolicy, RunBooking
 from app.modules.bookings.service import now_utc
-from app.modules.runs.models import Run
-from app.modules.runs.service import configure_public_vectors, record_executor_snapshot, utc
+from app.modules.labs.models import RunVersion
+from app.modules.runs.models import PendingCleanup, Run
+from app.modules.runs.service import (
+    configure_public_vectors,
+    enqueue,
+    record_executor_snapshot,
+    utc,
+)
 from app.modules.submissions.models import Submission
 
 
@@ -108,13 +114,38 @@ def sync_run(engine: Engine, client: DispatcherClient, run_id: UUID) -> str:
         if logs:
             stored = db.get(Run, run_id)
             stored.public_logs = {**(stored.public_logs or {}), **logs}
-        record_executor_snapshot(
+        changed = record_executor_snapshot(
             db,
             run_id,
             status.model_dump(mode="json"),
             result.model_dump(mode="json") if result else None,
         )
+        if changed and result:
+            db.add(PendingCleanup(run_id=run_id, retry_at=now_utc()))
+            if result.status == "busy" and mode == "hardware":
+                retry_busy(db, run_id)
     return "finished" if result else "running"
+
+
+def retry_busy(db, run_id):
+    association = db.get(RunBooking, run_id)
+    if not association:
+        return
+    booking = db.get(Booking, association.booking_id)
+    policy = db.get(LabPolicy, booking.lab_id)
+    now = now_utc()
+    if (
+        booking.cancelled_at
+        or now >= utc(booking.ends_at)
+        or (policy and policy.deadline and now >= utc(policy.deadline))
+    ):
+        return
+    old = db.get(Run, run_id)
+    retry = enqueue(db, old.submission_id, public_vector_indices=tuple(old.public_vector_indices))
+    db.add(RunBooking(run_id=retry.id, booking_id=booking.id))
+    pinned = db.get(RunVersion, run_id)
+    if pinned:
+        db.add(RunVersion(run_id=retry.id, version_id=pinned.version_id))
 
 
 def positive_seconds(value: str) -> float:

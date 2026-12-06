@@ -31,3 +31,10 @@ class Run(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     __mapper_args__ = {"version_id_col": version}
+
+
+class PendingCleanup(Base):
+    __tablename__ = "pending_run_cleanups"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

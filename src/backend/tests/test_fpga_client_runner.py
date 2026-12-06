@@ -466,3 +466,38 @@ def test_live_logs_owned_bounded_and_retained_after_cleanup(saved, jobs):
     http.post("/auth/register", json=account)
     http.post("/auth/login", json={k: account[k] for k in ("email", "password")})
     assert http.get(path).status_code == 404
+
+
+def test_busy_requeues_once_and_cleanup_follows_durable_result(saved, jobs):
+    from app.integrations.fpga.worker import cleanup_step
+    from app.modules.runs.models import PendingCleanup
+
+    http, engine, run_id, submission, bindings, _ = saved
+    path = f"/submissions/{submission}/run"
+    assert http.get(path).json()["queue_position"] == 1
+    client = FakeDispatcher(jobs, run_id)
+    advance_run(engine, client, bindings, run_id)
+    status, report = finished(run_id)
+    client.snapshot = status.model_copy(update={"result_status": "busy"})
+    client.report = ExecutorResult.model_validate(
+        {
+            **report.model_dump(),
+            "status": "busy",
+            "hardware_verified": False,
+            "observations": [],
+            "summary": {"passed": 0, "failed": 0, "planned": 0, "executed": 0},
+            "error": {"stage": "locking", "code": "busy", "message": "Board is busy"},
+        }
+    )
+    assert advance_run(engine, client, bindings, run_id) == "finished"
+    next_run = http.get(path).json()
+    assert next_run["run_id"] != str(run_id) and next_run["queue_position"] == 1
+    assert advance_run(engine, client, bindings, run_id) == "finished"
+    assert http.get(path).json()["run_id"] == next_run["run_id"]
+    cleaned = []
+    client.cleanup = cleaned.append
+    cleanup_step(engine, client)
+    assert cleaned == [run_id]
+    with http.app.state.session_factory() as db:
+        assert db.get(Run, run_id).result_snapshot["status"] == "busy"
+        assert db.get(PendingCleanup, run_id) is None
