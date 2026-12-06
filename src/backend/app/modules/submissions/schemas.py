@@ -9,9 +9,13 @@ from app.modules.runs.schemas import Outcome
 MAX_SOURCE_BYTES = 64 * 1024
 
 
+Language = Literal["verilog", "systemverilog"]
+
+
 class SubmissionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    language: Language = "verilog"
     source_code: Annotated[str, Field(strict=True, min_length=1, max_length=MAX_SOURCE_BYTES)]
 
     @field_validator("source_code")
@@ -46,6 +50,7 @@ class SubmissionSummary(BaseModel):
 
 
 class SubmissionDetail(SubmissionSummary):
+    language: Language
     source_code: str
 
 

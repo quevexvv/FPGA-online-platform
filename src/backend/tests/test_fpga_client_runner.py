@@ -501,3 +501,25 @@ def test_busy_requeues_once_and_cleanup_follows_durable_result(saved, jobs):
     with http.app.state.session_factory() as db:
         assert db.get(Run, run_id).result_snapshot["status"] == "busy"
         assert db.get(PendingCleanup, run_id) is None
+
+
+def test_systemverilog_submission_delivery_and_download(saved, jobs):
+    http, engine, _, _, bindings, _ = saved
+    token = http.get("/auth/csrf").json()["csrf_token"]
+    source = "module student_top; logic q; endmodule"
+    response = http.post(
+        f"/labs/{DEMO_LAB_ID}/submissions",
+        json={"source_code": source, "language": "systemverilog"},
+        headers={"X-CSRF-Token": token},
+    )
+    assert response.status_code == 201, response.text
+    path = response.headers["location"]
+    assert http.get(path).json()["language"] == "systemverilog"
+    assert ".sv" in http.get(path + "/source").headers["content-disposition"]
+    run = UUID(http.get(path + "/run").json()["run_id"])
+    with http.app.state.session_factory() as db:
+        package = prepare_package(db, run, bindings)
+    assert package.manifest["schema_version"] == 2
+    delivered = deliver_package(package, jobs)
+    assert (delivered.path / "src/student_top.sv").read_text() == source
+    assert deliver_package(package, jobs).disposition == "existing_upload"

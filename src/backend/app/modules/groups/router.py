@@ -229,7 +229,12 @@ def report(group_id: UUID, submission_id: UUID, user: Teacher, db: Db):
         or not db.get(Assignment, (group_id, row.lab_id))
     ):
         raise HTTPException(404, "Submission not found")
-    return {"id": row.id, "source_code": row.source_code, "run": get_run(db, row.user_id, row.id)}
+    return {
+        "id": row.id,
+        "source_code": row.source_code,
+        "language": row.language,
+        "run": get_run(db, row.user_id, row.id),
+    }
 
 
 student_router = APIRouter(tags=["Assignments"])

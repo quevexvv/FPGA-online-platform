@@ -20,7 +20,7 @@ def submit(db: Session, user: User, lab_id: UUID, data: SubmissionCreate) -> Sub
     if user.role != UserRole.student:
         raise HTTPException(status_code=403, detail="Only students can submit solutions")
     booking = for_submission(db, user.id, lab_id)
-    submission = repository.create(db, user.id, lab_id, data.source_code)
+    submission = repository.create(db, user.id, lab_id, data.source_code, data.language)
     authored = db.get(AuthoredLab, lab_id)
     indices = ()
     if authored:
