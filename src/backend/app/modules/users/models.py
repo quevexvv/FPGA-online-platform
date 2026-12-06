@@ -29,6 +29,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(
         String(20), nullable=False, default=UserRole.student.value, server_default="student"
     )
+    local_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )
