@@ -22,7 +22,17 @@ class LabSummary(BaseModel):
     position: int = 0
 
 
+class OpenExample(BaseModel):
+    vector_index: int
+    reset_before: bool
+    din: str
+    steps: int
+    expected_dout: str
+    mask: str
+
+
 class LabDetail(LabSummary):
+    open_examples: list[OpenExample] = []
     statement: str
     template: str
     interface_description: str

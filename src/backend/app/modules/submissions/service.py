@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.modules.bookings.models import RunBooking
 from app.modules.bookings.service import for_submission
-from app.modules.labs.models import Lab
+from app.modules.labs.models import AuthoredLab, Lab, LabVersion, RunVersion
 from app.modules.runs.models import Run
 from app.modules.runs.service import enqueue, public_run
 from app.modules.submissions import repository
@@ -21,7 +21,14 @@ def submit(db: Session, user: User, lab_id: UUID, data: SubmissionCreate) -> Sub
         raise HTTPException(status_code=403, detail="Only students can submit solutions")
     booking = for_submission(db, user.id, lab_id)
     submission = repository.create(db, user.id, lab_id, data.source_code)
-    run = enqueue(db, submission.id)
+    authored = db.get(AuthoredLab, lab_id)
+    indices = ()
+    if authored:
+        version = db.get(LabVersion, authored.active_id)
+        indices = tuple(i for i, v in enumerate(version.content["vectors"]) if v["is_public"])
+    run = enqueue(db, submission.id, public_vector_indices=indices)
+    if authored:
+        db.add(RunVersion(run_id=run.id, version_id=authored.active_id))
     db.add(RunBooking(run_id=run.id, booking_id=booking.id))
     db.commit()
     return submission

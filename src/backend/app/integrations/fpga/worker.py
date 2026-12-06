@@ -16,6 +16,7 @@ from app.integrations.fpga.delivery import delivery_lock
 from app.integrations.fpga.package import LabBindings, read_bindings
 from app.integrations.fpga.runner import advance_run, positive_seconds
 from app.modules.bookings.board import heartbeat
+from app.modules.labs.models import RunVersion
 from app.modules.runs.models import Run
 from app.modules.submissions.models import Submission
 
@@ -34,7 +35,12 @@ def queue_step(engine: Engine, client: DispatcherClient, bindings: LabBindings):
                     Run.mode == "hardware",
                     Run.withdrawn_at.is_(None),
                     Run.result_snapshot["status"].as_string().is_(None),
-                    or_(claimed, active, Submission.lab_id.in_(bindings.labs)),
+                    or_(
+                        claimed,
+                        active,
+                        Run.id.in_(select(RunVersion.run_id)),
+                        Submission.lab_id.in_(bindings.labs),
+                    ),
                 )
                 .order_by(claimed.desc(), active.desc(), Run.created_at, Run.id)
                 .limit(1)
