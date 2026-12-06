@@ -1,4 +1,5 @@
-export type LabStatus = 'completed' | 'in_progress' | 'not_started';
+export type LabStatus = 'not_started' | 'in_progress' | 'passed';
+export type LabBlockedReason = 'deadline' | 'previous_lab' | null;
 
 //Данные из API (GET /labs). Имена полей совпадают с ответом сервера
 export type LabKind = 'combinational' | 'sequential';
@@ -11,6 +12,10 @@ export interface LabSummary {
   kind: LabKind;
   is_demo: boolean;
   deadline: string | null; // ISO 8601, null — срок не установлен
+  status: LabStatus;
+  is_locked: boolean;
+  blocked_reason: LabBlockedReason;
+  position: number; // порядок прохождения задаёт сервер
 }
 
 // Полная карточка (GET /labs/{id})
@@ -19,17 +24,6 @@ export interface LabDetail extends LabSummary {
   template: string;
   interface_description: string;
 }
-
-// Временные поля представления: статус и блокировку подключим следующим коммитом
-
-export interface LabProgress {
-  subtitle: string;
-  status: LabStatus;
-  isLocked: boolean;
-}
-
-// Строка таблицы лабораторных: данные из API плюс временные поля
-export type LabItem = LabSummary & LabProgress;
 
 // Пользователь GET /auth/me
 

@@ -15,6 +15,7 @@ import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages'
 import { useAuth } from '@/auth/AuthContext';
 import { submitSolution } from '@/api/submissions';
 import { useLab } from '@/hooks/useLab';
+import { labLockReason } from '@/components/labs/labLockReason';
 import { useLatestSubmission } from '@/hooks/useLatestSubmission';
 import { useRunStatus } from '@/hooks/useRunStatus';
 import { CodeEditor } from '@/components/workspace/CodeEditor';
@@ -92,6 +93,12 @@ const useStyles = makeStyles({
     alignItems: 'center',
     justifyContent: 'center',
     gap: '16px 32px',
+  },
+  lockNotice: {
+    margin: 0,
+    fontSize: '13px',
+    color: tokens.colorNeutralForeground2,
+    flexShrink: 0,
   },
   submitButton: {
     flexShrink: 0,
@@ -312,7 +319,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting || !code.trim()) return;
+    if (lab.is_locked || isSubmitting || !code.trim()) return;
     if (
       submissionUncertain &&
       !window.confirm(
@@ -434,7 +441,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
               size="large"
               icon={<Play20Filled />}
               onClick={handleSubmit}
-              disabled={isSubmitting || code.trim() === ''}
+              disabled={lab.is_locked || isSubmitting || code.trim() === ''}
             >
               {isSubmitting
                 ? 'Отправляем...'
@@ -446,6 +453,12 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
               <RunSteps states={getStepStates(run)} />
             </div>
           </div>
+
+          {lab.is_locked && (
+            <p className={styles.lockNotice}>
+              Отправка недоступна. {labLockReason(lab.blocked_reason)}.
+            </p>
+          )}
 
           <RunLog
             run={run}

@@ -4,6 +4,8 @@ import { Code20Regular } from '@fluentui/react-icons';
 import { Link, useParams } from 'react-router';
 import { useLab } from '@/hooks/useLab';
 import { Deadline } from '@/components/labs/Deadline';
+import { StatusBadge } from '@/components/labs/StatusBadge';
+import { labLockReason } from '@/components/labs/labLockReason';
 
 const useStyles = makeStyles({
   pageContainer: {
@@ -46,6 +48,19 @@ const useStyles = makeStyles({
     marginTop: '16px',
     fontSize: '14px',
     color: tokens.colorNeutralForeground1,
+  },
+  status: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    marginTop: '12px',
+    fontSize: '14px',
+    color: tokens.colorNeutralForeground1,
+  },
+  lockNotice: {
+    margin: '24px 0 0',
+    fontSize: '14px',
+    color: tokens.colorNeutralForeground2,
   },
   sectionTitle: {
     margin: '24px 0 8px',
@@ -122,6 +137,11 @@ export const LabTaskPage: React.FC = () => {
               <Deadline date={lab.deadline} />
             </div>
 
+            <div className={styles.status}>
+              <span>Статус:</span>
+              <StatusBadge status={lab.status} />
+            </div>
+
             <h2 className={styles.sectionTitle}>Условие</h2>
             <p className={styles.text}>{lab.statement}</p>
 
@@ -129,10 +149,16 @@ export const LabTaskPage: React.FC = () => {
             <p className={styles.text}>{lab.interface_description}</p>
 
             {/* Решение пишется в рабочем пространстве: там редактор, отправка и ход проверки */}
-            <Link to={`/workspace/${lab.id}`} className={styles.editorLink}>
-              <Code20Regular />
-              Открыть редактор
-            </Link>
+            {lab.is_locked ? (
+              <p className={styles.lockNotice}>
+                Работа заблокирована. {labLockReason(lab.blocked_reason)}.
+              </p>
+            ) : (
+              <Link to={`/workspace/${lab.id}`} className={styles.editorLink}>
+                <Code20Regular />
+                Открыть редактор
+              </Link>
+            )}
           </>
         )}
       </div>
