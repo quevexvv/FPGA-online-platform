@@ -14,7 +14,7 @@ import {
 } from '@fluentui/react-components';
 import { getLabs } from '@/api/labs';
 import { describeApiError } from '@/api/errorMessages';
-import { LabItem, LabKind, LabSummary } from '@/types';
+import { LabKind, LabSummary } from '@/types';
 import { StatusBadge } from '@/components/labs/StatusBadge';
 import { Deadline } from '@/components/labs/Deadline';
 import { LabAction } from '@/components/labs/LabAction';
@@ -24,22 +24,6 @@ const kindLabels: Record<LabKind, string> = {
   combinational: 'Комбинационная схема',
   sequential: 'Последовательностная схема',
 };
-
-/*
-  TODO: срок, статус и блокировка пока не приходят из API, 
-подставляем значения по умолчанию.
-  Когда бэкенд начнёт их отдавать, поменять нужно будет только эту функцию!
-*/
-function toLabItem(lab: LabSummary): LabItem {
-  return {
-    ...lab,
-    subtitle: kindLabels[lab.kind],
-    deadline: '—',
-    deadlineType: 'future',
-    status: 'not_started',
-    isLocked: false,
-  };
-}
 
 const useStyles = makeStyles({
   pageContainer: {
@@ -140,7 +124,7 @@ export const LabsPage: React.FC = () => {
   const styles = useStyles();
 
   // null — список ещё не пришёл
-  const [labs, setLabs] = useState<LabItem[] | null>(null);
+  const [labs, setLabs] = useState<LabSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Счётчик попыток: увеличиваем его, чтобы загрузить список заново
@@ -152,7 +136,7 @@ export const LabsPage: React.FC = () => {
 
     getLabs()
       .then((data) => {
-        if (!ignore) setLabs(data.map(toLabItem));
+        if (!ignore) setLabs(data);
       })
       .catch((error: unknown) => {
         if (!ignore) setError(describeApiError(error, 'Не удалось загрузить список лабораторных'));
@@ -221,7 +205,7 @@ export const LabsPage: React.FC = () => {
                     {/* Название */}
                     <TableCell className={styles.cell}>
                       <div className={styles.labTitle}>{lab.title}</div>
-                      <div className={styles.labSubtitle}>{lab.subtitle}</div>
+                      <div className={styles.labSubtitle}>{kindLabels[lab.kind]}</div>
                     </TableCell>
 
                     {/* Описание */}
@@ -231,7 +215,7 @@ export const LabsPage: React.FC = () => {
 
                     {/* Срок сдачи */}
                     <TableCell className={styles.cell}>
-                      <Deadline date={lab.deadline} type={lab.deadlineType} />
+                      <Deadline date={lab.deadline} />
                     </TableCell>
                     {/* Статус */}
                     <TableCell className={styles.cell}>
@@ -239,7 +223,7 @@ export const LabsPage: React.FC = () => {
                     </TableCell>
                     {/* Действие */}
                     <TableCell className={styles.cell}>
-                      <LabAction status={lab.status} isLocked={lab.isLocked} labId={lab.id} />
+                      <LabAction lab={lab} />
                     </TableCell>
                   </TableRow>
                 ))}
