@@ -9,6 +9,7 @@ import {
 } from '@fluentui/react-components';
 import { SignOut24Regular } from '@fluentui/react-icons';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { ProfileDialog } from '@/components/profile/ProfileDialog';
 import { useAuth } from '@/auth/AuthContext';
 import { NavLink } from 'react-router';
 
@@ -23,23 +24,6 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground1,
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
     flexShrink: 0,
-  },
-  // Имя и группа друг под другом
-  userInfo: {
-    display: 'flex',
-    flexDirection: 'column',
-    // Имя не сжимается и не переносится на вторую строку
-    flexShrink: 0,
-    whiteSpace: 'nowrap',
-  },
-  userText: {
-    fontSize: '15px',
-    fontWeight: '600',
-    color: tokens.colorNeutralForeground1,
-  },
-  groupText: {
-    fontSize: '12px',
-    color: tokens.colorNeutralForeground2,
   },
   navContainer: {
     display: 'flex',
@@ -117,11 +101,7 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onThemeToggle }) => 
   return (
     <>
       <header className={styles.header}>
-        <div className={styles.userInfo}>
-          <span className={styles.userText}>{user?.full_name}</span>
-          {/* Группы может не быть: у преподавателя или если студент её не указал */}
-          {user?.group && <span className={styles.groupText}>{user.group}</span>}
-        </div>
+        {user && <ProfileDialog key={user.id} user={user} disabled={isSigningOut} />}
 
         {/* Навигация сразу после имени */}
         <nav className={styles.navContainer}>
