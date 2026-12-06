@@ -3,6 +3,7 @@ import { Button, makeStyles, Spinner, tokens } from '@fluentui/react-components'
 import { Code20Regular } from '@fluentui/react-icons';
 import { Link, useParams } from 'react-router';
 import { useLab } from '@/hooks/useLab';
+import { Deadline } from '@/components/labs/Deadline';
 
 const useStyles = makeStyles({
   pageContainer: {
@@ -36,6 +37,15 @@ const useStyles = makeStyles({
     margin: '4px 0 0',
     fontSize: '14px',
     color: tokens.colorNeutralForeground2,
+  },
+  deadline: {
+    display: 'flex',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    gap: '8px',
+    marginTop: '16px',
+    fontSize: '14px',
+    color: tokens.colorNeutralForeground1,
   },
   sectionTitle: {
     margin: '24px 0 8px',
@@ -107,6 +117,10 @@ export const LabTaskPage: React.FC = () => {
           <>
             <h1 className={styles.title}>{lab.title}</h1>
             <p className={styles.description}>{lab.description}</p>
+            <div className={styles.deadline}>
+              <span>Срок сдачи:</span>
+              <Deadline date={lab.deadline} />
+            </div>
 
             <h2 className={styles.sectionTitle}>Условие</h2>
             <p className={styles.text}>{lab.statement}</p>

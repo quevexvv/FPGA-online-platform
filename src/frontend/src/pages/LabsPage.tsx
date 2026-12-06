@@ -25,17 +25,11 @@ const kindLabels: Record<LabKind, string> = {
   sequential: 'Последовательностная схема',
 };
 
-/*
-  TODO: срок, статус и блокировка пока не приходят из API, 
-подставляем значения по умолчанию.
-  Когда бэкенд начнёт их отдавать, поменять нужно будет только эту функцию!
-*/
+// TODO: статус и блокировку подключим следующим коммитом.
 function toLabItem(lab: LabSummary): LabItem {
   return {
     ...lab,
     subtitle: kindLabels[lab.kind],
-    deadline: '—',
-    deadlineType: 'future',
     status: 'not_started',
     isLocked: false,
   };
@@ -231,7 +225,7 @@ export const LabsPage: React.FC = () => {
 
                     {/* Срок сдачи */}
                     <TableCell className={styles.cell}>
-                      <Deadline date={lab.deadline} type={lab.deadlineType} />
+                      <Deadline date={lab.deadline} />
                     </TableCell>
                     {/* Статус */}
                     <TableCell className={styles.cell}>

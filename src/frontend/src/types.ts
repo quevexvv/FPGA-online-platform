@@ -1,5 +1,4 @@
 export type LabStatus = 'completed' | 'in_progress' | 'not_started';
-export type DeadlineType = 'completed' | 'today' | 'future';
 
 //Данные из API (GET /labs). Имена полей совпадают с ответом сервера
 export type LabKind = 'combinational' | 'sequential';
@@ -11,6 +10,7 @@ export interface LabSummary {
   description: string;
   kind: LabKind;
   is_demo: boolean;
+  deadline: string | null; // ISO 8601, null — срок не установлен
 }
 
 // Полная карточка (GET /labs/{id})
@@ -20,12 +20,10 @@ export interface LabDetail extends LabSummary {
   interface_description: string;
 }
 
-// Временные поля (в апи пока нет)
+// Временные поля представления: статус и блокировку подключим следующим коммитом
 
 export interface LabProgress {
   subtitle: string;
-  deadline: string;
-  deadlineType: DeadlineType;
   status: LabStatus;
   isLocked: boolean;
 }
