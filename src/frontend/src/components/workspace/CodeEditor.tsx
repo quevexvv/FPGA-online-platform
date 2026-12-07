@@ -1,7 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { makeStyles, tokens } from '@fluentui/react-components';
 import { basicSetup } from 'codemirror';
-import { indentWithTab } from '@codemirror/commands';
+import { indentWithTab, isolateHistory } from '@codemirror/commands';
 import {
   HighlightStyle,
   indentUnit,
@@ -73,16 +73,39 @@ interface CodeEditorProps {
   readOnly?: boolean;
 }
 
+// Позволяет рабочему пространству заменить весь код без пересоздания редактора
+export interface CodeEditorHandle {
+  replaceCode: (value: string) => void;
+}
+
 // Редактор кода на CodeMirror 6 с подсветкой Verilog
-export const CodeEditor: React.FC<CodeEditorProps> = ({
-  initialValue,
-  onChange,
-  ariaLabel,
-  readOnly = false,
-}) => {
+export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
+  { initialValue, onChange, ariaLabel, readOnly = false },
+  ref,
+) {
   const styles = useStyles();
   // div, внутрь которого CodeMirror нарисует редактор
   const containerRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      replaceCode(value) {
+        const view = viewRef.current;
+        if (!view || readOnly) return;
+        // Вся замена — отдельное действие в истории: Ctrl+Z возвращает прежний код
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: value },
+          selection: { anchor: 0 },
+          annotations: isolateHistory.of('full'),
+          scrollIntoView: true,
+        });
+        view.focus();
+      },
+    }),
+    [readOnly],
+  );
   // Редактор создаётся один раз, а функцию onChange родитель может передавать новую
   // при каждой перерисовке. В ref всегда лежит последняя
   const onChangeRef = useRef(onChange);
@@ -119,9 +142,14 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       }),
     });
 
+    viewRef.current = view;
+
     // Уходим со страницы — убираем редактор
-    return () => view.destroy();
+    return () => {
+      viewRef.current = null;
+      view.destroy();
+    };
   }, [initialValue, ariaLabel, readOnly]);
 
   return <div ref={containerRef} className={styles.editor} />;
-};
+});
