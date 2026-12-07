@@ -370,9 +370,17 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
       } else if (err instanceof ApiError && err.status === 422) {
         setSubmitError('Код не принят: проверьте, что он не пустой и не превышает 64 КБ');
       } else if (err instanceof ApiError && err.status === 409) {
-        setSubmitError(
-          'Данные изменились. Проверьте историю и заново откройте задание перед повторной отправкой',
-        );
+        if (err.message === 'Active booking required') {
+          setSubmitError(
+            'Для отправки решения нужна действующая бронь этой лабораторной. Откройте раздел «Бронь».',
+          );
+        } else if (err.message === 'deadline' || err.message === 'previous_lab') {
+          setSubmitError(`${labLockReason(err.message)}. Заново откройте задание.`);
+        } else {
+          setSubmitError(
+            'Данные изменились. Проверьте историю и заново откройте задание перед повторной отправкой',
+          );
+        }
       } else {
         setSubmitError(describeApiError(err, 'Не удалось отправить решение. Попробуйте ещё раз'));
       }

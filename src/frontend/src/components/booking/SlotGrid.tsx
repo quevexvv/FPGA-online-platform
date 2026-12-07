@@ -1,7 +1,6 @@
 import React from 'react';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
-import { BookingSlot } from '@/types';
-import { slotLabel } from './bookingTime';
+import { slotLabel, type BookingSuggestion } from './bookingTime';
 
 const useStyles = makeStyles({
   // Колонки по 360px и шире: на большом экране три в ряд, на узком меньше
@@ -24,6 +23,7 @@ const useStyles = makeStyles({
     fontFamily: 'inherit',
     textAlign: 'left',
     cursor: 'pointer',
+    ':disabled': { cursor: 'default', opacity: 0.65 },
     ':hover': { border: `2px solid ${tokens.colorNeutralStroke1}` },
     ':focus-visible': {
       outline: `2px solid ${tokens.colorStrokeFocus2}`,
@@ -63,25 +63,27 @@ const useStyles = makeStyles({
 });
 
 interface SlotGridProps {
-  slots: BookingSlot[];
+  slots: BookingSuggestion[];
+  disabled: boolean;
   selectedId: string | null;
   onSelect: (slotId: string) => void;
 }
 
-// Карточки доступных для бронирования слотов
-export const SlotGrid: React.FC<SlotGridProps> = ({ slots, selectedId, onSelect }) => {
+// Карточки доступных для бронирования интервалов
+export const SlotGrid: React.FC<SlotGridProps> = ({ slots, selectedId, onSelect, disabled }) => {
   const styles = useStyles();
 
   if (slots.length === 0) {
-    return <p className={styles.empty}>На сегодня нет свободных слотов</p>;
+    return <p className={styles.empty}>На сегодня нет свободных интервалов</p>;
   }
 
   return (
-    <div className={styles.grid} role="group" aria-label="Слоты на сегодня">
+    <div className={styles.grid} role="group" aria-label="Свободные интервалы">
       {slots.map((slot) => (
         <button
           key={slot.id}
           type="button"
+          disabled={disabled}
           className={mergeClasses(styles.slot, slot.id === selectedId && styles.selected)}
           aria-pressed={slot.id === selectedId}
           onClick={() => onSelect(slot.id)}

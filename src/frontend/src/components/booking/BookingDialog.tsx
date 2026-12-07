@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -8,18 +8,32 @@ import {
   DialogSurface,
   DialogTitle,
   DialogTrigger,
+  Field,
   Input,
+  Spinner,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
 import { Dismiss24Regular } from '@fluentui/react-icons';
-import { getMockSlots } from './bookingMock';
+import { useBookingSlots } from '@/hooks/useBookingSlots';
+import { Booking, BookingCreate, BookingLab, OwnBooking } from '@/types';
+import { createBooking, getCurrentBooking } from '@/api/bookings';
+import { ApiError, ApiConnectionError, getApiSessionVersion } from '@/api/client';
+import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
+import { labLockReason } from '@/components/labs/labLockReason';
 import { MonthCalendar } from './MonthCalendar';
-import { addMinutes, slotLabel } from './bookingTime';
-
-// Минимальная длина сессии, как подсказка на макете
-const SESSION_MINUTES = 30;
+import {
+  type BookingSuggestion,
+  formatBookingDate,
+  formatBookingTime,
+  getBookingBounds,
+  getBookingStart,
+  getMaximumDuration,
+  getTomskToday,
+  slotLabel,
+  toDateKey,
+} from './bookingTime';
 
 const useStyles = makeStyles({
   surface: {
@@ -33,6 +47,7 @@ const useStyles = makeStyles({
     gap: '24px',
     paddingTop: '8px',
     minHeight: '320px',
+    '@media (max-width: 640px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
   sectionTitle: {
     margin: '0 0 12px',
@@ -57,6 +72,10 @@ const useStyles = makeStyles({
     cursor: 'pointer',
     ':hover': { border: `1px solid ${tokens.colorNeutralStroke1}` },
     ':focus-visible': { outline: `2px solid ${tokens.colorStrokeFocus2}` },
+    ':disabled': {
+      color: tokens.colorNeutralForegroundDisabled,
+      cursor: 'default',
+    },
   },
   chipSelected: {
     fontWeight: '600',
@@ -65,8 +84,15 @@ const useStyles = makeStyles({
     border: `1px solid ${tokens.colorBrandStroke1}`,
     ':hover': { border: `1px solid ${tokens.colorBrandStroke1}` },
   },
-  timeInput: {
-    width: '100%',
+  fields: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '12px',
+  },
+  error: {
+    color: tokens.colorStatusDangerForeground1,
+    margin: '12px 0 0',
+    fontSize: '14px',
   },
   hint: {
     margin: '6px 0 0',
@@ -75,43 +101,171 @@ const useStyles = makeStyles({
   },
 });
 
-interface BookingDialogContentProps {
-  onConfirm: (date: Date, timeLabel: string) => void;
+// Проверяем подтверждение создания, прежде чем показать успешный результат.
+function matchesReservation(booking: Booking, request: BookingCreate): boolean {
+  return (
+    typeof booking?.booking_id === 'string' &&
+    booking.mine === true &&
+    booking.lab_id === request.lab_id &&
+    (booking.state === 'reserved' || booking.state === 'active') &&
+    Date.parse(booking.starts_at) === Date.parse(request.starts_at) &&
+    Date.parse(booking.ends_at) === Date.parse(request.ends_at)
+  );
 }
 
-// Содержимое окна. Fluent рисует его только пока окно открыто,
-// поэтому при каждом открытии выбор начинается заново, без ручного сброса
-const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }) => {
+function describeBookingError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 409) {
+      switch (error.message) {
+        case 'Slot has changed':
+        case 'Interval outside available dates':
+          return 'Свободный интервал изменился. Выберите время заново.';
+        case 'Reservation conflict':
+          return 'Интервал уже занят или у вас есть действующая бронь.';
+        case 'deadline':
+        case 'previous_lab':
+          return labLockReason(error.message);
+      }
+    }
+    if (error.status === 422 && error.message === 'Duration outside laboratory limits') {
+      return 'Правила длительности изменились. Закройте окно и обновите страницу.';
+    }
+    if (error.status === 403 && error.message === 'Student role required') {
+      return 'Бронировать стенд могут только студенты.';
+    }
+  }
+  return describeApiError(error, 'Не удалось создать бронь');
+}
+
+interface BookingDialogContentProps {
+  lab: BookingLab;
+  initialSuggestion: BookingSuggestion | null;
+  canBook: boolean;
+  isSubmitting: boolean;
+  onSubmittingChange: (submitting: boolean) => void;
+  onSlotsChanged: () => void;
+  onBooked: (booking: OwnBooking) => void;
+}
+
+// При каждом открытии выбор даты и интервала начинается заново.
+const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
+  lab,
+  initialSuggestion,
+  canBook,
+  isSubmitting,
+  onSubmittingChange,
+  onSlotsChanged,
+  onBooked,
+}) => {
   const styles = useStyles();
-  const [today] = useState(() => new Date());
+  const [today] = useState(getTomskToday);
   const [month, setMonth] = useState(today);
   const [date, setDate] = useState(today);
-  const [slotId, setSlotId] = useState<string | null>(null);
-  const [manualTime, setManualTime] = useState('');
+  const [slotId, setSlotId] = useState<string | null>(initialSuggestion?.slot_id ?? null);
+  const [startInput, setStartInput] = useState<string | null>(
+    initialSuggestion ? formatBookingTime(Date.parse(initialSuggestion.starts_at)) : null,
+  );
+  const [durationInput, setDurationInput] = useState<string | null>(
+    initialSuggestion
+      ? String(
+          (Date.parse(initialSuggestion.ends_at) - Date.parse(initialSuggestion.starts_at)) /
+            60_000,
+        )
+      : null,
+  );
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const pending = useRef(false);
+  const { slots, error, retry } = useBookingSlots(toDateKey(date), lab.lab_id);
 
-  const slots = getMockSlots(date).filter((slot) => !slot.isBusy);
-  const selectedSlot = slots.find((slot) => slot.id === slotId) ?? null;
-  // Выбрать можно либо готовый слот, либо своё время: что выбрали последним, то и берём
-  const timeLabel = selectedSlot
-    ? slotLabel(selectedSlot)
-    : manualTime
-      ? `${manualTime} – ${addMinutes(manualTime, SESSION_MINUTES)}`
+  const selectedSlot = slots?.find((slot) => slot.slot_id === slotId) ?? null;
+  const bounds = selectedSlot ? getBookingBounds(selectedSlot, lab.min_minutes) : null;
+  const startTime = startInput ?? (bounds ? formatBookingTime(bounds.earliest) : '');
+  const duration = durationInput ?? String(lab.min_minutes);
+  const startsAt = bounds ? getBookingStart(bounds.earliest, startTime) : null;
+  const validStart =
+    startsAt !== null &&
+    bounds !== null &&
+    startsAt >= bounds.earliest &&
+    startsAt <= bounds.latest;
+  const maxDuration =
+    selectedSlot && validStart && startsAt !== null
+      ? getMaximumDuration(selectedSlot, startsAt, lab.max_minutes)
+      : lab.max_minutes;
+  const durationMinutes = Number(duration);
+  const validDuration =
+    Number.isInteger(durationMinutes) &&
+    durationMinutes >= lab.min_minutes &&
+    durationMinutes <= maxDuration;
+  const reservation: BookingCreate | null =
+    selectedSlot && validStart && startsAt !== null && validDuration
+      ? {
+          lab_id: lab.lab_id,
+          slot_id: selectedSlot.slot_id,
+          starts_at: new Date(startsAt).toISOString(),
+          ends_at: new Date(startsAt + durationMinutes * 60_000).toISOString(),
+        }
       : null;
+
+  const selectSlot = (id: string | null) => {
+    setSlotId(id);
+    setStartInput(null);
+    setDurationInput(null);
+  };
 
   const handleDateSelect = (newDate: Date) => {
     setDate(newDate);
-    // У другого дня свои слоты, прежний выбор к нему не относится
-    setSlotId(null);
+    selectSlot(null);
+    setSubmitError(null);
+    retry();
   };
 
-  const handleSlotSelect = (id: string) => {
-    setSlotId(id);
-    setManualTime('');
-  };
+  const handleBook = async () => {
+    if (!reservation || !canBook || pending.current) return;
+    pending.current = true;
+    const requestVersion = getApiSessionVersion();
+    onSubmittingChange(true);
+    setSubmitError(null);
 
-  const handleManualTime = (value: string) => {
-    setManualTime(value);
-    setSlotId(null);
+    try {
+      const booking = await createBooking(reservation);
+      if (requestVersion !== getApiSessionVersion()) return;
+      if (!matchesReservation(booking, reservation)) {
+        throw new ApiConnectionError('invalid-response');
+      }
+      onBooked(booking);
+    } catch (err) {
+      if (requestVersion !== getApiSessionVersion()) return;
+      if (isMutationOutcomeUnknown(err)) {
+        // Если POST мог выполниться, проверяем результат чтением своих броней.
+        try {
+          const confirmed = await getCurrentBooking();
+          if (requestVersion !== getApiSessionVersion()) return;
+          if (confirmed && matchesReservation(confirmed, reservation)) {
+            onBooked(confirmed);
+            return;
+          }
+        } catch {
+          // Без подтверждения результат остаётся неизвестным.
+        }
+        if (requestVersion !== getApiSessionVersion()) return;
+        setSubmitError(
+          'Не удалось подтвердить создание брони. Она могла сохраниться. Перед новой попыткой проверьте свою бронь.',
+        );
+        selectSlot(null);
+        retry();
+        onSlotsChanged();
+      } else {
+        setSubmitError(describeBookingError(err));
+        if (err instanceof ApiError && err.status === 409) {
+          selectSlot(null);
+          retry();
+          onSlotsChanged();
+        }
+      }
+    } finally {
+      pending.current = false;
+      onSubmittingChange(false);
+    }
   };
 
   return (
@@ -119,11 +273,16 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }
       <DialogTitle
         action={
           <DialogTrigger action="close">
-            <Button appearance="subtle" aria-label="Закрыть" icon={<Dismiss24Regular />} />
+            <Button
+              appearance="subtle"
+              aria-label="Закрыть"
+              icon={<Dismiss24Regular />}
+              disabled={isSubmitting}
+            />
           </DialogTrigger>
         }
       >
-        Выбор другого времени
+        Бронирование стенда (Томск)
       </DialogTitle>
 
       <DialogContent className={styles.content}>
@@ -131,61 +290,124 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }
           month={month}
           selected={date}
           minDate={today}
+          disabled={isSubmitting}
           onSelect={handleDateSelect}
           onMonthChange={setMonth}
         />
 
         <div>
-          <h3 className={styles.sectionTitle}>
-            Доступные слоты на {date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}
-          </h3>
-          <div className={styles.chips} role="group" aria-label="Слоты на выбранный день">
-            {slots.length === 0 ? (
-              <p className={styles.hint}>На выбранную дату нет свободных слотов</p>
-            ) : (
-              slots.map((slot) => (
-                <button
-                  key={slot.id}
-                  type="button"
-                  className={mergeClasses(styles.chip, slot.id === slotId && styles.chipSelected)}
-                  aria-pressed={slot.id === slotId}
-                  onClick={() => handleSlotSelect(slot.id)}
-                >
-                  {slotLabel(slot)}
-                </button>
-              ))
-            )}
-          </div>
+          <h3 className={styles.sectionTitle}>Свободные интервалы на {formatBookingDate(date)}</h3>
+          {error ? (
+            <div role="alert">
+              <p className={styles.hint}>{error}</p>
+              <Button onClick={retry} disabled={isSubmitting}>
+                Повторить
+              </Button>
+            </div>
+          ) : slots === null ? (
+            <Spinner size="small" label="Загружаем интервалы..." />
+          ) : (
+            <div className={styles.chips} role="group" aria-label="Интервалы на выбранный день">
+              {slots.length === 0 ? (
+                <p className={styles.hint}>На выбранную дату нет свободных интервалов</p>
+              ) : (
+                slots.map((slot) => (
+                  <button
+                    key={slot.slot_id}
+                    type="button"
+                    className={mergeClasses(
+                      styles.chip,
+                      slot.slot_id === slotId && styles.chipSelected,
+                    )}
+                    aria-pressed={slot.slot_id === slotId}
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      selectSlot(slot.slot_id);
+                      setSubmitError(null);
+                    }}
+                  >
+                    {slotLabel(slot)}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
 
-          <h3 className={styles.sectionTitle}>
-            <label htmlFor="booking-manual-time">Или введите удобное время вручную</label>
-          </h3>
-          <Input
-            id="booking-manual-time"
-            className={styles.timeInput}
-            type="time"
-            value={manualTime}
-            onChange={(_, data) => handleManualTime(data.value)}
-          />
-          <p className={styles.hint}>
-            {manualTime
-              ? `Сессия: ${manualTime} – ${addMinutes(manualTime, SESSION_MINUTES)}. `
-              : ''}
-            Минимальный шаг сессии: {SESSION_MINUTES} минут
-          </p>
+          {selectedSlot &&
+            (bounds ? (
+              <div className={styles.fields}>
+                <Field
+                  label="Начало брони"
+                  hint={`От ${formatBookingTime(bounds.earliest)} до ${formatBookingTime(bounds.latest)}`}
+                  validationState={validStart ? 'none' : 'error'}
+                  validationMessage={
+                    validStart ? undefined : 'Выберите начало в допустимом диапазоне'
+                  }
+                >
+                  <Input
+                    type="time"
+                    value={startTime}
+                    min={formatBookingTime(bounds.earliest)}
+                    max={formatBookingTime(bounds.latest)}
+                    step={60}
+                    disabled={isSubmitting}
+                    onChange={(_, data) => setStartInput(data.value)}
+                  />
+                </Field>
+                <Field
+                  label="Длительность (мин)"
+                  hint={`От ${lab.min_minutes} до ${maxDuration} мин`}
+                  validationState={validDuration ? 'none' : 'error'}
+                  validationMessage={
+                    validDuration ? undefined : 'Укажите допустимое целое число минут'
+                  }
+                >
+                  <Input
+                    type="number"
+                    value={duration}
+                    min={lab.min_minutes}
+                    max={maxDuration}
+                    step={1}
+                    disabled={isSubmitting || !validStart}
+                    onChange={(_, data) => setDurationInput(data.value)}
+                  />
+                </Field>
+                {reservation && (
+                  <p className={styles.hint}>Время брони: {slotLabel(reservation)}</p>
+                )}
+              </div>
+            ) : (
+              <p className={styles.hint}>
+                В интервале недостаточно времени для минимальной длительности брони.
+              </p>
+            ))}
+
+          {!canBook && (
+            <p className={styles.hint}>
+              Проверяем вашу бронь. Если проверка не удаётся, закройте окно и обновите данные.
+            </p>
+          )}
+
+          {submitError && (
+            <p className={styles.error} role="alert">
+              {submitError}
+            </p>
+          )}
         </div>
       </DialogContent>
 
       <DialogActions>
         <DialogTrigger action="close">
-          <Button appearance="secondary">Отмена</Button>
+          <Button appearance="secondary" disabled={isSubmitting}>
+            Отмена
+          </Button>
         </DialogTrigger>
         <Button
           appearance="primary"
-          disabled={timeLabel === null}
-          onClick={() => timeLabel && onConfirm(date, timeLabel)}
+          disabled={!reservation || !canBook || isSubmitting}
+          onClick={handleBook}
         >
-          Подтвердить
+          {isSubmitting ? 'Бронируем...' : 'Забронировать'}
         </Button>
       </DialogActions>
     </DialogBody>
@@ -194,18 +416,45 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }
 
 interface BookingDialogProps {
   open: boolean;
+  lab: BookingLab;
+  initialSuggestion: BookingSuggestion | null;
+  canBook: boolean;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (date: Date, timeLabel: string) => void;
+  onSlotsChanged: () => void;
+  onBooked: (booking: OwnBooking) => void;
 }
 
-// Окно «Выбор другого времени»: день в календаре и слот или своё время
-export const BookingDialog: React.FC<BookingDialogProps> = ({ open, onOpenChange, onConfirm }) => {
+export const BookingDialog: React.FC<BookingDialogProps> = ({
+  open,
+  lab,
+  initialSuggestion,
+  canBook,
+  onOpenChange,
+  onSlotsChanged,
+  onBooked,
+}) => {
   const styles = useStyles();
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   return (
-    <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
+    <Dialog
+      open={open}
+      onOpenChange={(_, data) => {
+        if (!isSubmitting) onOpenChange(data.open);
+      }}
+    >
       <DialogSurface className={styles.surface}>
-        <BookingDialogContent onConfirm={onConfirm} />
+        {open && (
+          <BookingDialogContent
+            lab={lab}
+            initialSuggestion={initialSuggestion}
+            canBook={canBook}
+            isSubmitting={isSubmitting}
+            onSubmittingChange={setIsSubmitting}
+            onSlotsChanged={onSlotsChanged}
+            onBooked={onBooked}
+          />
+        )}
       </DialogSurface>
     </Dialog>
   );
