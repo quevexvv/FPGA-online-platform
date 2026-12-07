@@ -12,9 +12,9 @@ import {
   getTomskToday,
   toDateKey,
 } from '@/components/booking/bookingTime';
-import { mockBoardSession } from '@/components/booking/bookingMock';
 import { getBookingLabs } from '@/api/bookings';
 import { describeApiError } from '@/api/errorMessages';
+import { useBoardStatus } from '@/hooks/useBoardStatus';
 import { useCurrentBooking } from '@/hooks/useCurrentBooking';
 import { useBookingSlots } from '@/hooks/useBookingSlots';
 import { labLockReason } from '@/components/labs/labLockReason';
@@ -175,6 +175,7 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({
 export const BookingPage: React.FC = () => {
   const styles = useStyles();
   const own = useCurrentBooking();
+  const board = useBoardStatus();
   const [notice, setNotice] = useState<{ message: string; error: boolean } | null>(null);
   const [labs, setLabs] = useState<BookingLab[] | null>(null);
   const [labId, setLabId] = useState('');
@@ -211,6 +212,7 @@ export const BookingPage: React.FC = () => {
 
   const handleBookingChanged = (booking: OwnBooking) => {
     own.accept(booking);
+    board.refresh();
     setNotice({
       message:
         booking.state === 'cancelled'
@@ -225,11 +227,18 @@ export const BookingPage: React.FC = () => {
   const handleBookingError = (message: string) => {
     setNotice({ message, error: true });
     own.refresh();
+    board.refresh();
   };
 
   return (
     <div className={styles.page}>
-      <SessionCard session={mockBoardSession} isDemo />
+      <SessionCard
+        status={board.status}
+        clock={board.clock}
+        error={board.error}
+        isRefreshing={board.isRefreshing}
+        onRetry={board.refresh}
+      />
 
       {notice && (
         <p

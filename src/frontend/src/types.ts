@@ -151,17 +151,12 @@ export type OwnBooking = Booking & {
   mine: true;
 };
 
-// Состояние стенда. TODO: уточнить поля после появления API брони
-export type BoardSession =
-  | {
-      status: 'busy';
-      studentName: string;
-      group: string | null;
-      endsAt: Date;
-    }
-  | {
-      status: 'free';
-    }
-  | {
-      status: 'offline';
-    };
+// Реальное состояние стенда (GET /board/status)
+export interface BoardStatus {
+  state: 'free' | 'busy' | 'unavailable';
+  current_session: Booking | null;
+  session_ends_at: string | null;
+  released_at: string | null;
+  updated_at: string | null;
+  server_time: string;
+}
