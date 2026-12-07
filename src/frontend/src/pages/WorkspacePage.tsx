@@ -18,6 +18,7 @@ import { useLab } from '@/hooks/useLab';
 import { labLockReason } from '@/components/labs/labLockReason';
 import { useLatestSubmission } from '@/hooks/useLatestSubmission';
 import { useRunStatus } from '@/hooks/useRunStatus';
+import { useRunLogs } from '@/hooks/useRunLogs';
 import { CodeEditor, type CodeEditorHandle } from '@/components/workspace/CodeEditor';
 import { RunLog } from '@/components/workspace/RunLog';
 import { RunSteps } from '@/components/workspace/RunSteps';
@@ -310,6 +311,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   const [submissionId, setSubmissionId] = useState<string | null>(lastSubmission?.id ?? null);
   const runStatus = useRunStatus(submissionId);
   const run = runStatus.run;
+  const logsState = useRunLogs(run);
 
   // Выбранный тест запоминаем вместе с id проверки: у новой проверки выбор сбросится сам
   const [selectedTest, setSelectedTest] = useState<{ runId: string; index: number } | null>(null);
@@ -510,6 +512,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
             submitError={submitError}
             isConnectionLost={runStatus.isConnectionLost}
             runError={runStatus.error}
+            logsState={logsState}
             // Когда проверка закончилась, из терминала можно перейти к полному отчёту
             action={
               submissionUncertain ? (

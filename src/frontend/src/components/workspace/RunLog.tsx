@@ -2,6 +2,8 @@ import React from 'react';
 import { makeStyles, tokens } from '@fluentui/react-components';
 import { appTokens } from '@/theme/themes';
 import { RunStatus } from '@/types';
+import type { RunLogsView } from '@/hooks/useRunLogs';
+import { RunDiagnosticLogs } from './RunDiagnosticLogs';
 import { getStepStates, resultLabels, stageLabels, steps } from './runProgress';
 
 // info — всё идёт хорошо, status — ожидание или предупреждение, error — ошибка
@@ -142,6 +144,7 @@ interface RunLogProps {
   submitError: string | null;
   isConnectionLost: boolean;
   runError: string | null;
+  logsState: RunLogsView;
   action?: React.ReactNode; // что показать справа от заголовка
 }
 
@@ -152,6 +155,7 @@ export const RunLog: React.FC<RunLogProps> = ({
   submitError,
   isConnectionLost,
   runError,
+  logsState,
   action,
 }) => {
   const styles = useStyles();
@@ -172,6 +176,11 @@ export const RunLog: React.FC<RunLogProps> = ({
           </li>
         ))}
       </ul>
+      {run?.run_id && (
+        <ul className={styles.lines} aria-label="Журналы проверки">
+          <RunDiagnosticLogs run={run} logsState={logsState} />
+        </ul>
+      )}
     </div>
   );
 };

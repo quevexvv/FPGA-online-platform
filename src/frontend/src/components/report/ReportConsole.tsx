@@ -2,6 +2,8 @@ import React from 'react';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { appTokens } from '@/theme/themes';
 import { RunStatus } from '@/types';
+import type { RunLogsView } from '@/hooks/useRunLogs';
+import { RunDiagnosticLogs } from '@/components/workspace/RunDiagnosticLogs';
 import { describeResult, resultStats } from './reportResult';
 
 const useStyles = makeStyles({
@@ -14,6 +16,9 @@ const useStyles = makeStyles({
   terminal: {
     flex: 1,
     minHeight: '200px',
+    maxHeight: '460px',
+    boxSizing: 'border-box',
+    overflowWrap: 'anywhere',
     margin: 0,
     padding: '16px 20px',
     overflowY: 'auto',
@@ -32,13 +37,13 @@ const useStyles = makeStyles({
   gap: { height: '12px' },
 });
 
-// Консоль отчёта: строка на каждый открытый тест и итоги.
-// TODO: логи сборки и прошивки появятся, когда их начнёт отдавать сервер
+// Консоль отчёта: результаты открытых тестов, итоги и сохранённые журналы стенда.
 export const ReportConsole: React.FC<{
   run: RunStatus | null;
+  logsState: RunLogsView;
   className?: string;
   statusUnavailable?: boolean;
-}> = ({ run, className, statusUnavailable = false }) => {
+}> = ({ run, logsState, className, statusUnavailable = false }) => {
   const styles = useStyles();
   const isFinished = run?.state === 'finished';
   const result = describeResult(run);
@@ -77,6 +82,7 @@ export const ReportConsole: React.FC<{
             </li>
           </>
         )}
+        <RunDiagnosticLogs run={run} logsState={logsState} />
       </ul>
     </section>
   );

@@ -1,5 +1,5 @@
-import { RunStatus, SubmissionDetail, SubmissionSummary } from '@/types';
-import { apiRequest } from './client';
+import { RunLogs, RunStatus, SubmissionDetail, SubmissionSummary } from '@/types';
+import { ApiConnectionError, apiRequest } from './client';
 
 // Отправить код решения. Сервер сохраняет его и ставит проверку в очередь
 export function submitSolution(labId: string, sourceCode: string): Promise<SubmissionSummary> {
@@ -13,6 +13,25 @@ export function submitSolution(labId: string, sourceCode: string): Promise<Submi
 // Последняя попытка проверки отправленного решения. Только чтение, поэтому без CSRF
 export function getSubmissionRun(submissionId: string): Promise<RunStatus> {
   return apiRequest<RunStatus>(`/submissions/${encodeURIComponent(submissionId)}/run`);
+}
+
+// Сервер отдаёт публичные текстовые журналы, null — журнал ещё не появился
+// или не сохранился для старой проверки.
+export async function getSubmissionLogs(submissionId: string): Promise<RunLogs> {
+  const logs = await apiRequest<RunLogs>(`/submissions/${encodeURIComponent(submissionId)}/logs`);
+  if (
+    !logs ||
+    !(logs.run_id === null || typeof logs.run_id === 'string') ||
+    !(logs.build === null || typeof logs.build === 'string') ||
+    !(logs.program === null || typeof logs.program === 'string') ||
+    !(
+      logs.error === null ||
+      (typeof logs.error?.code === 'string' && typeof logs.error.message === 'string')
+    )
+  ) {
+    throw new ApiConnectionError('invalid-response');
+  }
+  return logs;
 }
 
 // Одно отправленное решение вместе с кодом: для отчёта о проверке
