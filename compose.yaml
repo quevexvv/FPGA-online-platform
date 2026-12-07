@@ -1,0 +1,118 @@
+x-backend: &backend
+  image: "${FPGA_STACK_PROJECT:?Run deploy/stack.sh}:backend"
+  pull_policy: never
+  user: "${FPGA_STACK_UID:?Run deploy/stack.sh}:${FPGA_STACK_GID:?Run deploy/stack.sh}"
+  secrets: [postgres_password]
+  environment: &backend-env
+    APP_ENV: production
+    CORS_ORIGINS: "[]"
+    FPGA_DATABASE_HOST: db
+    FPGA_DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+    PUBLISHED_TESTS_DIR: /catalog
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fpga
+      POSTGRES_USER: fpga
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${FPGA_DB_PORT:-55432}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fpga", "-d", "fpga"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    build: ./src/backend
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+
+  api:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]
+    volumes:
+      - type: bind
+        source: "${FPGA_STACK_DIR:?Run deploy/stack.sh}/catalog"
+        target: /catalog
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/db', timeout=2).close()"
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: ./src/frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "127.0.0.1:${FPGA_WEB_PORT:-5173}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health/db"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  admin:
+    <<: *backend
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      <<: *backend-env
+      FPGA_DATABASE_HOST: 127.0.0.1
+      FPGA_DATABASE_PORT: "${FPGA_DB_PORT:-55432}"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command:
+      - uvicorn
+      - app.modules.admin.local:app
+      - --host
+      - 127.0.0.1
+      - --port
+      - "${FPGA_ADMIN_PORT:-8001}"
+      - --no-proxy-headers
+    volumes:
+      - type: bind
+        source: "${FPGA_STACK_DIR:?Run deploy/stack.sh}/catalog"
+        target: /catalog
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:${FPGA_ADMIN_PORT:-8001}/health/db', timeout=2).close()"
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:
+
+secrets:
+  postgres_password:
+    file: "${FPGA_STACK_DIR:?Run deploy/stack.sh}/postgres-password"
