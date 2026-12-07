@@ -234,6 +234,7 @@ export const BookingPage: React.FC = () => {
     <div className={styles.page}>
       <SessionCard
         status={board.status}
+        clock={board.clock}
         error={board.error}
         isRefreshing={board.isRefreshing}
         onRetry={board.refresh}
