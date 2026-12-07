@@ -20,6 +20,7 @@ export const resultLabels: Record<RunResult, string> = {
   invalid_input: 'Решение не принято: нарушен формат задания',
   busy: 'Стенд был занят, проверка не выполнена',
   internal_error: 'Внутренняя ошибка проверки',
+  window_closed: 'Время для запуска истекло',
 };
 
 // Шаги, которые видит студент. Этапов у стенда семь, шагов на экране шесть:
@@ -46,6 +47,7 @@ const stageStep: Record<RunStage, number> = {
 // На каком шаге остановилась неудачная проверка
 const failedStep: Record<Exclude<RunResult, 'passed'>, number> = {
   busy: 0,
+  window_closed: 0,
   invalid_input: 1,
   build_error: 2,
   board_error: 3,

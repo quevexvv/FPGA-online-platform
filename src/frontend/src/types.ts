@@ -64,7 +64,8 @@ export type RunResult =
   | 'board_error'
   | 'invalid_input'
   | 'busy'
-  | 'internal_error';
+  | 'internal_error'
+  | 'window_closed';
 
 // Итоги по всем тестам, включая скрытые
 export interface RunSummary {
@@ -85,6 +86,19 @@ export interface RunTest {
   match: boolean;
 }
 
+export interface RunPublicError {
+  code: RunResult;
+  message: string;
+}
+
+// Публичные журналы последней проверки (GET /submissions/{id}/logs)
+export interface RunLogs {
+  run_id: string | null;
+  build: string | null;
+  program: string | null;
+  error: RunPublicError | null;
+}
+
 export interface RunStatus {
   submission_id: string;
   run_id: string | null; // null — проверку ещё не запускали
@@ -101,7 +115,7 @@ export interface RunStatus {
   poll_after_seconds: number | null; // через сколько секунд спросить снова; null — больше не нужно
   summary: RunSummary | null;
   tests: RunTest[];
-  error: { code: RunResult; message: string } | null;
+  error: RunPublicError | null;
 }
 
 // Правила и доступность лабораторных (GET /me/labs)
