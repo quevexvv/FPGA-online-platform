@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Button,
   makeStyles,
@@ -8,7 +8,7 @@ import {
   TabList,
   tokens,
 } from '@fluentui/react-components';
-import { Play20Filled } from '@fluentui/react-icons';
+import { ArrowReset20Regular, Play20Filled } from '@fluentui/react-icons';
 import { Link, Navigate, useParams } from 'react-router';
 import { ApiConnectionError, ApiError } from '@/api/client';
 import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
@@ -18,7 +18,7 @@ import { useLab } from '@/hooks/useLab';
 import { labLockReason } from '@/components/labs/labLockReason';
 import { useLatestSubmission } from '@/hooks/useLatestSubmission';
 import { useRunStatus } from '@/hooks/useRunStatus';
-import { CodeEditor } from '@/components/workspace/CodeEditor';
+import { CodeEditor, type CodeEditorHandle } from '@/components/workspace/CodeEditor';
 import { RunLog } from '@/components/workspace/RunLog';
 import { RunSteps } from '@/components/workspace/RunSteps';
 import { getStepStates } from '@/components/workspace/runProgress';
@@ -110,13 +110,25 @@ const useStyles = makeStyles({
     containerType: 'inline-size',
     overflowX: 'auto',
   },
-  tabs: {
+  editorHeader: {
     flexShrink: 0,
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '0 8px',
     padding: '4px 12px 0',
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+  },
+  tabs: {
     '& [aria-selected="true"]': {
       backgroundColor: tokens.colorNeutralBackground2,
     },
+  },
+  resetButton: {
+    flexShrink: 0,
+    marginLeft: 'auto',
+    marginBottom: '4px',
   },
   editorWrapper: {
     flex: 1,
@@ -278,6 +290,9 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
     () => readDraft(draftKey) ?? lastSubmission?.source_code ?? lab.template,
   );
   const [code, setCode] = useState(initialCode);
+  const editorRef = useRef<CodeEditorHandle>(null);
+  const template = lab.template.replace(/\r\n?/g, '\n');
+  const isExample = code.replace(/\r\n?/g, '\n') === template;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(
@@ -316,6 +331,12 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   const handleCodeChange = (value: string) => {
     setCode(value);
     saveDraft(draftKey, value);
+  };
+
+  const handleResetExample = () => {
+    if (isSubmitting || isExample) return;
+    if (!window.confirm('Заменить текущий код исходным примером лабораторной?')) return;
+    editorRef.current?.replaceCode(template);
   };
 
   const handleSubmit = async () => {
@@ -393,18 +414,33 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
     <div className={styles.page}>
       {/* Левая колонка: код и задание во вкладках */}
       <section className={styles.card} aria-label="Редактор кода">
-        <TabList
-          className={styles.tabs}
-          selectedValue={tab}
-          onTabSelect={(_, data) => setTab(data.value as EditorTab)}
-        >
-          <Tab value="code">student_top.v</Tab>
-          <Tab value="task">Задание</Tab>
-        </TabList>
+        <div className={styles.editorHeader}>
+          <TabList
+            className={styles.tabs}
+            selectedValue={tab}
+            onTabSelect={(_, data) => setTab(data.value as EditorTab)}
+          >
+            <Tab value="code">student_top.v</Tab>
+            <Tab value="task">Задание</Tab>
+          </TabList>
+          {tab === 'code' && (
+            <Button
+              className={styles.resetButton}
+              appearance="subtle"
+              icon={<ArrowReset20Regular />}
+              iconPosition="after"
+              disabled={isExample || isSubmitting}
+              onClick={handleResetExample}
+            >
+              Обновить пример
+            </Button>
+          )}
+        </div>
 
         {/* Редактор только прячем, а не убираем: так не теряются курсор и история отмены */}
         <div className={tab === 'code' ? styles.editorWrapper : styles.hidden}>
           <CodeEditor
+            ref={editorRef}
             initialValue={initialCode}
             onChange={handleCodeChange}
             ariaLabel="Код решения на Verilog"
