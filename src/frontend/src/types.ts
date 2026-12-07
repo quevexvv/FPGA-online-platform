@@ -124,6 +124,26 @@ export interface BookingSlot {
   available: true;
 }
 
+// Запрос на создание брони (POST /bookings)
+export interface BookingCreate {
+  lab_id: string;
+  slot_id: string;
+  starts_at: string;
+  ends_at: string;
+}
+
+// Запись о бронировании из API
+export type BookingState = 'reserved' | 'active' | 'finished' | 'no_show' | 'cancelled';
+
+export interface Booking {
+  booking_id: string | null;
+  lab_id: string | null;
+  starts_at: string;
+  ends_at: string;
+  mine: boolean;
+  state: BookingState;
+}
+
 // Состояние стенда. TODO: уточнить поля после появления API брони
 export type BoardSession =
   | {

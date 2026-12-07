@@ -4,9 +4,9 @@ import { BookingDialog } from '@/components/booking/BookingDialog';
 import { SessionCard } from '@/components/booking/SessionCard';
 import { SlotGrid } from '@/components/booking/SlotGrid';
 import {
+  bookingLabel,
   formatBookingDate,
   getTomskToday,
-  slotLabel,
   toDateKey,
 } from '@/components/booking/bookingTime';
 import { mockBoardSession } from '@/components/booking/bookingMock';
@@ -14,7 +14,8 @@ import { getBookingLabs } from '@/api/bookings';
 import { describeApiError } from '@/api/errorMessages';
 import { useBookingSlots } from '@/hooks/useBookingSlots';
 import { labLockReason } from '@/components/labs/labLockReason';
-import { BookingLab, BookingSlot } from '@/types';
+import { Booking, BookingLab } from '@/types';
+import { useAuth } from '@/auth/AuthContext';
 
 const useStyles = makeStyles({
   page: {
@@ -60,19 +61,25 @@ interface BookingAvailabilityProps {
 // Выбор лабораторной меняет доступные интервалы и сбрасывает прежний выбор.
 const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
   const styles = useStyles();
+  const { user } = useAuth();
   const [today] = useState(getTomskToday);
   const { slots, error, retry } = useBookingSlots(toDateKey(today), lab.lab_id);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [initialSlotId, setInitialSlotId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const selectedSlot = slots?.find((slot) => slot.slot_id === selectedId) ?? null;
 
-  const handleIntervalSelect = (date: Date, slot: BookingSlot) => {
-    // Пока подключено только чтение расписания.
-    setNotice(
-      `Выбран интервал ${slotLabel(slot)}, ${formatBookingDate(date)}. Бронь ещё не создана.`,
-    );
+  const openDialog = (slotId: string | null) => {
+    setInitialSlotId(slotId);
+    setIsDialogOpen(true);
+  };
+
+  const handleBooked = (booking: Booking) => {
+    setNotice(`Бронь создана: ${bookingLabel(booking)}`);
+    setSelectedId(null);
     setIsDialogOpen(false);
+    retry();
   };
 
   return (
@@ -97,19 +104,23 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
             className={styles.actionButton}
             appearance="primary"
             size="large"
-            disabled={!selectedSlot}
-            onClick={() => selectedSlot && handleIntervalSelect(today, selectedSlot)}
+            disabled={!selectedSlot || user?.role !== 'student'}
+            onClick={() => selectedSlot && openDialog(selectedSlot.slot_id)}
           >
-            Выбрать интервал
+            Забронировать слот
           </Button>
           <Button
             className={styles.actionButton}
             appearance="secondary"
             size="large"
-            onClick={() => setIsDialogOpen(true)}
+            disabled={user?.role !== 'student'}
+            onClick={() => openDialog(null)}
           >
             Выбрать другое время
           </Button>
+          {user?.role !== 'student' && (
+            <p className={styles.notice}>Бронировать стенд могут только студенты.</p>
+          )}
           <p className={styles.notice} aria-live="polite">
             {notice}
           </p>
@@ -118,9 +129,11 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
 
       <BookingDialog
         open={isDialogOpen}
-        labId={lab.lab_id}
+        lab={lab}
+        initialSlotId={initialSlotId}
         onOpenChange={setIsDialogOpen}
-        onConfirm={handleIntervalSelect}
+        onSlotsChanged={retry}
+        onBooked={handleBooked}
       />
     </>
   );

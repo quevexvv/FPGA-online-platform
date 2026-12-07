@@ -118,6 +118,7 @@ interface MonthCalendarProps {
   month: Date; // какой месяц показываем (любой день этого месяца)
   selected: Date | null;
   minDate: Date; // раньше этого дня выбрать нельзя
+  disabled?: boolean;
   onSelect: (date: Date) => void;
   onMonthChange: (month: Date) => void;
 }
@@ -127,6 +128,7 @@ export const MonthCalendar: React.FC<MonthCalendarProps> = ({
   month,
   selected,
   minDate,
+  disabled = false,
   onSelect,
   onMonthChange,
 }) => {
@@ -153,7 +155,7 @@ export const MonthCalendar: React.FC<MonthCalendarProps> = ({
             className={styles.arrow}
             icon={<CaretLeft20Filled />}
             aria-label="Предыдущий месяц"
-            disabled={isFirstMonth}
+            disabled={disabled || isFirstMonth}
             onClick={() => shiftMonth(-1)}
           />
           {/* aria-live: при смене месяца скринридер прочитает новое название */}
@@ -166,6 +168,7 @@ export const MonthCalendar: React.FC<MonthCalendarProps> = ({
             className={styles.arrow}
             icon={<CaretRight20Filled />}
             aria-label="Следующий месяц"
+            disabled={disabled}
             onClick={() => shiftMonth(1)}
           />
         </div>
@@ -191,7 +194,7 @@ export const MonthCalendar: React.FC<MonthCalendarProps> = ({
                   isSelected && styles.selected,
                 )}
                 // Дни соседних месяцев только заполняют сетку, выбрать их нельзя
-                disabled={isOutside || day < minDay}
+                disabled={disabled || isOutside || day < minDay}
                 aria-pressed={isSelected}
                 aria-label={day.toLocaleDateString('ru-RU', {
                   day: 'numeric',
