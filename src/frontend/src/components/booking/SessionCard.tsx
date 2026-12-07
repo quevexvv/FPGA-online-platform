@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { makeStyles, tokens } from '@fluentui/react-components';
-import { Timer24Regular, CheckmarkCircle24Regular, Warning24Regular } from '@fluentui/react-icons';
-import { BoardSession } from '@/types';
+import React from 'react';
+import { Button, makeStyles, Spinner, tokens } from '@fluentui/react-components';
+import { CheckmarkCircle24Regular, Timer24Regular, Warning24Regular } from '@fluentui/react-icons';
+import { BoardStatus } from '@/types';
 
 const useStyles = makeStyles({
   card: {
@@ -23,38 +23,28 @@ const useStyles = makeStyles({
     textTransform: 'uppercase',
     color: tokens.colorNeutralForeground2,
   },
-  title: {
-    margin: 0,
-    fontSize: '20px',
-    fontWeight: '700',
-    color: tokens.colorNeutralForeground1,
-  },
-  empty: {
-    margin: 0,
-    fontSize: '15px',
+  description: {
+    margin: '6px 0 0',
+    fontSize: '14px',
     color: tokens.colorNeutralForeground2,
   },
-  timer: {
-    flexShrink: 0,
+  endTime: {
+    maxWidth: '100%',
     display: 'flex',
     flexDirection: 'column',
     gap: '4px',
   },
-  timerLabel: {
+  timeLabel: {
     fontSize: '13px',
     color: tokens.colorNeutralForeground2,
   },
-  timerValue: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    fontSize: '28px',
-    fontWeight: '700',
-    // Цифры одной ширины: таймер не дёргается, когда меняются секунды
-    fontVariantNumeric: 'tabular-nums',
+  timeValue: {
+    fontSize: '20px',
+    fontWeight: '600',
     color: tokens.colorStatusWarningForeground1,
   },
   free: {
+    margin: 0,
     display: 'flex',
     alignItems: 'center',
     gap: '8px',
@@ -62,7 +52,17 @@ const useStyles = makeStyles({
     fontWeight: '600',
     color: tokens.colorStatusSuccessForeground1,
   },
-  offline: {
+  busy: {
+    margin: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    fontSize: '20px',
+    fontWeight: '600',
+    color: tokens.colorStatusWarningForeground1,
+  },
+  unavailable: {
+    margin: 0,
     display: 'flex',
     alignItems: 'center',
     gap: '8px',
@@ -72,99 +72,99 @@ const useStyles = makeStyles({
   },
 });
 
-// «Иванов Иван Иванович» → «Иванов И. И.»
-function shortName(fullName: string): string {
-  const [lastName, ...rest] = fullName.trim().split(/\s+/);
-  const initials = rest.map((part) => `${part[0]}.`).join(' ');
-  return initials ? `${lastName} ${initials}` : lastName;
-}
-
-// Оставшееся время: 765 секунд → «12:45», больше часа → «1:02:03»
-function formatRemaining(totalSeconds: number): string {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const mmss = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  return hours > 0 ? `${hours}:${mmss}` : mmss;
-}
-
-// Текущее время, которое обновляется раз в секунду: для обратного отсчёта
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timerId = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timerId);
-  }, []);
-  return now;
-}
+const tomskDateTime = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Asia/Tomsk',
+  day: 'numeric',
+  month: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
 
 interface SessionCardProps {
-  session: BoardSession;
-  isDemo?: boolean;
+  status: BoardStatus | null;
+  error: string | null;
+  isRefreshing: boolean;
+  onRetry: () => void;
 }
 
-// Текущее состояние стенда и оставшееся время сессии
-export const SessionCard: React.FC<SessionCardProps> = ({ session, isDemo = false }) => {
+// Состояние платы определяется исключительно ответом /board/status.
+export const SessionCard: React.FC<SessionCardProps> = ({
+  status,
+  error,
+  isRefreshing,
+  onRetry,
+}) => {
   const styles = useStyles();
-  const now = useNow();
-
-  const label = isDemo ? 'Текущая сессия (демо)' : 'Текущая сессия';
-
-  if (session.status === 'free') {
-    return (
-      <section className={styles.card} aria-label="Состояние стенда">
-        <div>
-          <p className={styles.label}>{label}</p>
-          <p className={styles.empty}>Нет активной сессии</p>
-        </div>
-
-        <span className={styles.free}>
-          <CheckmarkCircle24Regular aria-hidden />
-          Плата свободна
-        </span>
-      </section>
-    );
-  }
-
-  if (session.status === 'offline') {
-    return (
-      <section className={styles.card} aria-label="Состояние стенда">
-        <div>
-          <p className={styles.label}>{label}</p>
-          <p className={styles.empty}>Стенд не в сети</p>
-        </div>
-
-        <span className={styles.offline}>
-          <Warning24Regular aria-hidden />
-          Плата недоступна
-        </span>
-      </section>
-    );
-  }
-
-  const remainingSeconds = Math.max(0, Math.ceil((session.endsAt.getTime() - now) / 1000));
+  const session = status?.current_session;
+  const endsAt = status?.session_ends_at;
+  const hasFutureEnd = status && endsAt && Date.parse(endsAt) > Date.parse(status.server_time);
 
   return (
-    <section className={styles.card} aria-label="Текущая сессия">
-      <div>
-        <p className={styles.label}>{label}</p>
-
-        <h1 className={styles.title}>
-          Студент: {shortName(session.studentName)}
-          {session.group && ` (гр. ${session.group})`}
-        </h1>
+    <section className={styles.card} aria-label="Состояние стенда">
+      <div aria-live="polite">
+        <p className={styles.label}>Состояние стенда</p>
+        {error ? (
+          <>
+            <h2 className={styles.unavailable}>
+              <Warning24Regular aria-hidden />
+              Не удалось получить статус
+            </h2>
+            <p className={styles.description}>{error}</p>
+          </>
+        ) : !status ? (
+          <Spinner size="small" label="Проверяем состояние стенда..." />
+        ) : status.state === 'unavailable' ? (
+          <>
+            <h2 className={styles.unavailable}>
+              <Warning24Regular aria-hidden />
+              Плата недоступна
+            </h2>
+            <p className={styles.description}>Сервер не подтверждает доступность стенда.</p>
+          </>
+        ) : status.state === 'free' ? (
+          <>
+            <h2 className={styles.free}>
+              <CheckmarkCircle24Regular aria-hidden />
+              Плата свободна
+            </h2>
+            <p className={styles.description}>
+              {status.released_at
+                ? `Освободилась: ${tomskDateTime.format(new Date(status.released_at))} (Томск)`
+                : 'Нет активной сессии'}
+            </p>
+          </>
+        ) : (
+          <>
+            <h2 className={styles.busy}>
+              <Timer24Regular aria-hidden />
+              Плата занята
+            </h2>
+            <p className={styles.description}>
+              {session?.mine
+                ? 'Ваша сессия'
+                : session
+                  ? 'Сессия другого пользователя'
+                  : 'Стенд используется, время окончания неизвестно'}
+            </p>
+          </>
+        )}
       </div>
 
-      <div className={styles.timer}>
-        <span className={styles.timerLabel}>
-          {remainingSeconds > 0 ? 'До окончания сессии:' : 'Ожидаем обновления статуса:'}
-        </span>
-
-        <span className={styles.timerValue} role="timer">
-          <Timer24Regular aria-hidden />
-          {formatRemaining(remainingSeconds)}
-        </span>
-      </div>
+      {error ? (
+        <Button appearance="secondary" disabled={isRefreshing} onClick={onRetry}>
+          {isRefreshing ? 'Обновляем...' : 'Повторить'}
+        </Button>
+      ) : status?.state === 'busy' && endsAt ? (
+        <div className={styles.endTime}>
+          <span className={styles.timeLabel}>
+            {hasFutureEnd ? 'Окончание брони (Томск):' : 'Время брони истекло'}
+          </span>
+          <span className={styles.timeValue}>
+            {hasFutureEnd ? tomskDateTime.format(new Date(endsAt)) : 'Ожидаем освобождения стенда'}
+          </span>
+        </div>
+      ) : null}
     </section>
   );
 };
