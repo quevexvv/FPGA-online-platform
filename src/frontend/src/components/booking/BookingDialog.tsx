@@ -8,18 +8,16 @@ import {
   DialogSurface,
   DialogTitle,
   DialogTrigger,
-  Input,
+  Spinner,
   makeStyles,
   mergeClasses,
   tokens,
 } from '@fluentui/react-components';
 import { Dismiss24Regular } from '@fluentui/react-icons';
-import { getMockSlots } from './bookingMock';
+import { useBookingSlots } from '@/hooks/useBookingSlots';
+import { BookingSlot } from '@/types';
 import { MonthCalendar } from './MonthCalendar';
-import { addMinutes, slotLabel } from './bookingTime';
-
-// Минимальная длина сессии, как подсказка на макете
-const SESSION_MINUTES = 30;
+import { formatBookingDate, getTomskToday, slotLabel, toDateKey } from './bookingTime';
 
 const useStyles = makeStyles({
   surface: {
@@ -33,6 +31,7 @@ const useStyles = makeStyles({
     gap: '24px',
     paddingTop: '8px',
     minHeight: '320px',
+    '@media (max-width: 640px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
   sectionTitle: {
     margin: '0 0 12px',
@@ -65,9 +64,6 @@ const useStyles = makeStyles({
     border: `1px solid ${tokens.colorBrandStroke1}`,
     ':hover': { border: `1px solid ${tokens.colorBrandStroke1}` },
   },
-  timeInput: {
-    width: '100%',
-  },
   hint: {
     margin: '6px 0 0',
     fontSize: '12px',
@@ -76,42 +72,25 @@ const useStyles = makeStyles({
 });
 
 interface BookingDialogContentProps {
-  onConfirm: (date: Date, timeLabel: string) => void;
+  labId: string;
+  onConfirm: (date: Date, slot: BookingSlot) => void;
 }
 
-// Содержимое окна. Fluent рисует его только пока окно открыто,
-// поэтому при каждом открытии выбор начинается заново, без ручного сброса
-const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }) => {
+// При каждом открытии выбор даты и интервала начинается заново.
+const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ labId, onConfirm }) => {
   const styles = useStyles();
-  const [today] = useState(() => new Date());
+  const [today] = useState(getTomskToday);
   const [month, setMonth] = useState(today);
   const [date, setDate] = useState(today);
   const [slotId, setSlotId] = useState<string | null>(null);
-  const [manualTime, setManualTime] = useState('');
+  const { slots, error, retry } = useBookingSlots(toDateKey(date), labId);
 
-  const slots = getMockSlots(date).filter((slot) => !slot.isBusy);
-  const selectedSlot = slots.find((slot) => slot.id === slotId) ?? null;
-  // Выбрать можно либо готовый слот, либо своё время: что выбрали последним, то и берём
-  const timeLabel = selectedSlot
-    ? slotLabel(selectedSlot)
-    : manualTime
-      ? `${manualTime} – ${addMinutes(manualTime, SESSION_MINUTES)}`
-      : null;
+  const selectedSlot = slots?.find((slot) => slot.slot_id === slotId) ?? null;
 
   const handleDateSelect = (newDate: Date) => {
     setDate(newDate);
-    // У другого дня свои слоты, прежний выбор к нему не относится
     setSlotId(null);
-  };
-
-  const handleSlotSelect = (id: string) => {
-    setSlotId(id);
-    setManualTime('');
-  };
-
-  const handleManualTime = (value: string) => {
-    setManualTime(value);
-    setSlotId(null);
+    retry();
   };
 
   return (
@@ -123,7 +102,7 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }
           </DialogTrigger>
         }
       >
-        Выбор другого времени
+        Выбор другого времени (Томск)
       </DialogTitle>
 
       <DialogContent className={styles.content}>
@@ -136,43 +115,36 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }
         />
 
         <div>
-          <h3 className={styles.sectionTitle}>
-            Доступные слоты на {date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}
-          </h3>
-          <div className={styles.chips} role="group" aria-label="Слоты на выбранный день">
-            {slots.length === 0 ? (
-              <p className={styles.hint}>На выбранную дату нет свободных слотов</p>
-            ) : (
-              slots.map((slot) => (
-                <button
-                  key={slot.id}
-                  type="button"
-                  className={mergeClasses(styles.chip, slot.id === slotId && styles.chipSelected)}
-                  aria-pressed={slot.id === slotId}
-                  onClick={() => handleSlotSelect(slot.id)}
-                >
-                  {slotLabel(slot)}
-                </button>
-              ))
-            )}
-          </div>
-
-          <h3 className={styles.sectionTitle}>
-            <label htmlFor="booking-manual-time">Или введите удобное время вручную</label>
-          </h3>
-          <Input
-            id="booking-manual-time"
-            className={styles.timeInput}
-            type="time"
-            value={manualTime}
-            onChange={(_, data) => handleManualTime(data.value)}
-          />
-          <p className={styles.hint}>
-            {manualTime
-              ? `Сессия: ${manualTime} – ${addMinutes(manualTime, SESSION_MINUTES)}. `
-              : ''}
-            Минимальный шаг сессии: {SESSION_MINUTES} минут
-          </p>
+          <h3 className={styles.sectionTitle}>Свободные интервалы на {formatBookingDate(date)}</h3>
+          {error ? (
+            <div role="alert">
+              <p className={styles.hint}>{error}</p>
+              <Button onClick={retry}>Повторить</Button>
+            </div>
+          ) : slots === null ? (
+            <Spinner size="small" label="Загружаем интервалы..." />
+          ) : (
+            <div className={styles.chips} role="group" aria-label="Интервалы на выбранный день">
+              {slots.length === 0 ? (
+                <p className={styles.hint}>На выбранную дату нет свободных интервалов</p>
+              ) : (
+                slots.map((slot) => (
+                  <button
+                    key={slot.slot_id}
+                    type="button"
+                    className={mergeClasses(
+                      styles.chip,
+                      slot.slot_id === slotId && styles.chipSelected,
+                    )}
+                    aria-pressed={slot.slot_id === slotId}
+                    onClick={() => setSlotId(slot.slot_id)}
+                  >
+                    {slotLabel(slot)}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
         </div>
       </DialogContent>
 
@@ -182,10 +154,10 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }
         </DialogTrigger>
         <Button
           appearance="primary"
-          disabled={timeLabel === null}
-          onClick={() => timeLabel && onConfirm(date, timeLabel)}
+          disabled={!selectedSlot}
+          onClick={() => selectedSlot && onConfirm(date, selectedSlot)}
         >
-          Подтвердить
+          Выбрать интервал
         </Button>
       </DialogActions>
     </DialogBody>
@@ -194,18 +166,23 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({ onConfirm }
 
 interface BookingDialogProps {
   open: boolean;
+  labId: string;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (date: Date, timeLabel: string) => void;
+  onConfirm: (date: Date, slot: BookingSlot) => void;
 }
 
-// Окно «Выбор другого времени»: день в календаре и слот или своё время
-export const BookingDialog: React.FC<BookingDialogProps> = ({ open, onOpenChange, onConfirm }) => {
+export const BookingDialog: React.FC<BookingDialogProps> = ({
+  open,
+  labId,
+  onOpenChange,
+  onConfirm,
+}) => {
   const styles = useStyles();
 
   return (
     <Dialog open={open} onOpenChange={(_, data) => onOpenChange(data.open)}>
       <DialogSurface className={styles.surface}>
-        <BookingDialogContent onConfirm={onConfirm} />
+        {open && <BookingDialogContent labId={labId} onConfirm={onConfirm} />}
       </DialogSurface>
     </Dialog>
   );

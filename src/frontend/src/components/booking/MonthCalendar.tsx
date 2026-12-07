@@ -86,29 +86,32 @@ const useStyles = makeStyles({
 
 function isSameDay(a: Date, b: Date): boolean {
   return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
+    a.getUTCFullYear() === b.getUTCFullYear() &&
+    a.getUTCMonth() === b.getUTCMonth() &&
+    a.getUTCDate() === b.getUTCDate()
   );
 }
 
 // Все дни для сетки месяца: с понедельника перед 1-м числом до воскресенья после последнего
 function monthDays(month: Date): Date[] {
-  const first = new Date(month.getFullYear(), month.getMonth(), 1);
-  // getDay(): 0 — воскресенье. Переводим в 0 — понедельник
-  const offset = (first.getDay() + 6) % 7;
-  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const first = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1));
+  // getUTCDay(): 0 — воскресенье. Переводим в 0 — понедельник
+  const offset = (first.getUTCDay() + 6) % 7;
+  const daysInMonth = new Date(
+    Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0),
+  ).getUTCDate();
   const cells = Math.ceil((offset + daysInMonth) / 7) * 7;
   return Array.from(
     { length: cells },
-    (_, index) => new Date(month.getFullYear(), month.getMonth(), index - offset + 1),
+    (_, index) =>
+      new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), index - offset + 1)),
   );
 }
 
 // «октябрь» → «Октябрь 2026»
 function monthTitle(month: Date): string {
-  const name = month.toLocaleString('ru-RU', { month: 'long' });
-  return `${name[0].toUpperCase()}${name.slice(1)} ${month.getFullYear()}`;
+  const name = month.toLocaleString('ru-RU', { month: 'long', timeZone: 'UTC' });
+  return `${name[0].toUpperCase()}${name.slice(1)} ${month.getUTCFullYear()}`;
 }
 
 interface MonthCalendarProps {
@@ -128,14 +131,16 @@ export const MonthCalendar: React.FC<MonthCalendarProps> = ({
   onMonthChange,
 }) => {
   const styles = useStyles();
-  const today = new Date();
-  const minDay = new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate());
+  // Даты календаря представляют календарные дни Томска в UTC.
+  const today = minDate;
+  const minDay = minDate;
   // В прошлые месяцы листать незачем
   const isFirstMonth =
-    month.getFullYear() === minDay.getFullYear() && month.getMonth() === minDay.getMonth();
+    month.getUTCFullYear() === minDay.getUTCFullYear() &&
+    month.getUTCMonth() === minDay.getUTCMonth();
 
   const shiftMonth = (delta: number) =>
-    onMonthChange(new Date(month.getFullYear(), month.getMonth() + delta, 1));
+    onMonthChange(new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + delta, 1)));
 
   return (
     <div>
@@ -174,7 +179,7 @@ export const MonthCalendar: React.FC<MonthCalendarProps> = ({
             </span>
           ))}
           {monthDays(month).map((day) => {
-            const isOutside = day.getMonth() !== month.getMonth();
+            const isOutside = day.getUTCMonth() !== month.getUTCMonth();
             const isSelected = selected !== null && isSameDay(day, selected);
             return (
               <button
@@ -192,10 +197,11 @@ export const MonthCalendar: React.FC<MonthCalendarProps> = ({
                   day: 'numeric',
                   month: 'long',
                   weekday: 'long',
+                  timeZone: 'UTC',
                 })}
                 onClick={() => onSelect(day)}
               >
-                {day.getDate()}
+                {day.getUTCDate()}
               </button>
             );
           })}

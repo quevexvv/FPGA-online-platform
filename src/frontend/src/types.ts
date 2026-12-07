@@ -104,12 +104,24 @@ export interface RunStatus {
   error: { code: RunResult; message: string } | null;
 }
 
-// Слот брони стенда. TODO: в API брони пока нет, поля могут поменяться
+// Правила и доступность лабораторных (GET /me/labs)
+export interface BookingLab {
+  lab_id: string;
+  title: string;
+  position: number;
+  deadline: string | null;
+  min_minutes: number;
+  max_minutes: number;
+  status: LabStatus;
+  blocked_reason: LabBlockedReason;
+}
+
+// Свободный интервал стенда (GET /bookings/slots)
 export interface BookingSlot {
-  id: string;
-  start: string; // время начала, '14:00'
-  end: string; // время конца, '14:30'
-  isBusy: boolean; // слот уже занят кем-то
+  slot_id: string;
+  starts_at: string;
+  ends_at: string;
+  available: true;
 }
 
 // Состояние стенда. TODO: уточнить поля после появления API брони

@@ -68,23 +68,23 @@ interface SlotGridProps {
   onSelect: (slotId: string) => void;
 }
 
-// Карточки доступных для бронирования слотов
+// Карточки доступных для бронирования интервалов
 export const SlotGrid: React.FC<SlotGridProps> = ({ slots, selectedId, onSelect }) => {
   const styles = useStyles();
 
   if (slots.length === 0) {
-    return <p className={styles.empty}>На сегодня нет свободных слотов</p>;
+    return <p className={styles.empty}>На сегодня нет свободных интервалов</p>;
   }
 
   return (
-    <div className={styles.grid} role="group" aria-label="Слоты на сегодня">
+    <div className={styles.grid} role="group" aria-label="Свободные интервалы">
       {slots.map((slot) => (
         <button
-          key={slot.id}
+          key={slot.slot_id}
           type="button"
-          className={mergeClasses(styles.slot, slot.id === selectedId && styles.selected)}
-          aria-pressed={slot.id === selectedId}
-          onClick={() => onSelect(slot.id)}
+          className={mergeClasses(styles.slot, slot.slot_id === selectedId && styles.selected)}
+          aria-pressed={slot.slot_id === selectedId}
+          onClick={() => onSelect(slot.slot_id)}
         >
           <span className={styles.time}>{slotLabel(slot)}</span>
           <span className={mergeClasses(styles.status, styles.free)}>Свободно</span>
