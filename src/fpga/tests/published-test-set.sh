@@ -52,4 +52,9 @@ reject
 cp -- "$fixtures/sequential.json" "$temp/vectors.json"
 printf '\377' >> "$temp/vectors.json"
 reject
+cp -- "$fixtures/sequential.json" "$temp/vectors.json"
+printf '\000null' >> "$temp/vectors.json"
+reject
+sed 's/"steps":1,/"steps":1\x00,/' "$fixtures/sequential.json" > "$temp/vectors.json"
+reject
 echo 'PASS: published test set schema, timing and file limits'

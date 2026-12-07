@@ -9,7 +9,8 @@ catalog=${PUBLISHED_TESTS_DIR:-}
 
 # Return 4 for an unavailable catalog entry and 5 for a rejected entry.
 [[ $id =~ ^lab-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || exit 5
-[[ $catalog == /* ]] || exit 4
+[[ -n $catalog ]] || exit 4
+[[ $catalog == /* ]] || exit 5
 normalized=$(realpath -ms -- "$catalog") || exit 5
 resolved=$(realpath -m -- "$catalog") || exit 5
 [[ $normalized == "$resolved" && $resolved != / && ! -L $resolved ]] || exit 5

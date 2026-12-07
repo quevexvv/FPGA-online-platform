@@ -7,6 +7,8 @@ kind=$2
 
 bytes=$(stat -c %s -- "$file")
 (( bytes <= 65536 )) || exit 1
+# jq can ignore bytes after a literal NUL. Escaped JSON characters are unaffected.
+cmp -s -- "$file" <(LC_ALL=C tr -d '\000' < "$file")
 iconv -f UTF-8 -t UTF-8 -- "$file" >/dev/null
 jq -es --arg published_kind "$kind" -f "$scripts/test-set.jq" -- "$file" >/dev/null
 # Compare the number tokens as written, before jq can round a fractional value.
