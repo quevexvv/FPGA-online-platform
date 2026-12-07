@@ -25,6 +25,9 @@ dev = ["httpx==0.28.1", "pytest==9.1.1", "ruff==0.16.10"]
 [tool.setuptools.packages.find]
 include = ["app*"]
 
+[tool.setuptools.package-data]
+"app.modules.admin" = ["admin.html", "admin.css", "admin.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
