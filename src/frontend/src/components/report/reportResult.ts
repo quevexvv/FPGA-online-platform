@@ -77,6 +77,12 @@ export function describeResult(run: RunStatus | null): ResultText {
         title: 'Проблема при прошивке или обмене со стендом',
         description: `${NOT_YOUR_FAULT} Показаны данные, полученные до сбоя.`,
       };
+    case 'window_closed':
+      return {
+        tone: 'info',
+        title: 'Время для запуска истекло',
+        description: 'Проверка не началась. Выберите доступное время для новой отправки.',
+      };
     case 'busy':
       return {
         tone: 'info',
@@ -152,6 +158,8 @@ export function shortResult(run: RunStatus): ResultText {
       return text('Сбой оборудования');
     case 'busy':
       return text('Стенд был занят');
+    case 'window_closed':
+      return text('Время для запуска истекло');
     default:
       return text('Сбой платформы');
   }

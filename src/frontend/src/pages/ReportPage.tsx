@@ -12,6 +12,7 @@ import {
 } from '@fluentui/react-components';
 import { Link, useParams } from 'react-router';
 import { useRunStatus } from '@/hooks/useRunStatus';
+import { useRunLogs } from '@/hooks/useRunLogs';
 import { useSubmission } from '@/hooks/useSubmission';
 import { CodeEditor } from '@/components/workspace/CodeEditor';
 import { OpenTestsTable } from '@/components/report/OpenTestsTable';
@@ -139,6 +140,7 @@ export const ReportPage: React.FC = () => {
   const { submission, lab, error, isNotFound, retry } = useSubmission(submissionId);
   // Тот же хук, что в рабочем пространстве: если проверка ещё идёт, отчёт обновится сам
   const { run, isConnectionLost, error: runError } = useRunStatus(submissionId ?? null);
+  const logsState = useRunLogs(run);
   const [tab, setTab] = useState<ReportTab>('report');
   // Выбранный тест. Пока не выбран, показываем первый непройденный
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -245,6 +247,7 @@ export const ReportPage: React.FC = () => {
           <ReportConsole
             className={mergeClasses(styles.card, styles.console)}
             run={run}
+            logsState={logsState}
             statusUnavailable={isConnectionLost || !!runError}
           />
         </div>
