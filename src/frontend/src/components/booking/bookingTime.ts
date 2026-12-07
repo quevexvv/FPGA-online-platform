@@ -86,3 +86,40 @@ export function bookingLabel(booking: Pick<BookingSlot, 'starts_at' | 'ends_at'>
   const day = new Date(`${tomskDateKey(new Date(booking.starts_at))}T00:00:00Z`);
   return `${formatBookingDate(day)}, ${slotLabel(booking)} (Томск)`;
 }
+
+// Предложение — часть реального свободного интервала, а не новый слот на сервере.
+export interface BookingSuggestion {
+  id: string;
+  slot_id: string;
+  starts_at: string;
+  ends_at: string;
+}
+
+export function getBookingSuggestions(
+  slots: BookingSlot[],
+  minMinutes: number,
+  maxMinutes: number,
+): BookingSuggestion[] {
+  const suggestions: BookingSuggestion[] = [];
+  // 30 минут — только удобный вариант по умолчанию, не ограничение API.
+  const preferredDuration = Math.max(minMinutes, Math.min(30, maxMinutes));
+  for (const slot of [...slots].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))) {
+    const bounds = getBookingBounds(slot, minMinutes);
+    if (!bounds) continue;
+    let start = bounds.earliest;
+    while (start <= bounds.latest && suggestions.length < 3) {
+      const duration = Math.min(preferredDuration, getMaximumDuration(slot, start, maxMinutes));
+      if (duration < minMinutes) break;
+      const end = start + duration * MINUTE_MS;
+      suggestions.push({
+        id: `${slot.slot_id}/${start}`,
+        slot_id: slot.slot_id,
+        starts_at: new Date(start).toISOString(),
+        ends_at: new Date(end).toISOString(),
+      });
+      start = end;
+    }
+    if (suggestions.length >= 3) break;
+  }
+  return suggestions;
+}

@@ -144,6 +144,13 @@ export interface Booking {
   state: BookingState;
 }
 
+// У собственной брони сервер всегда возвращает идентификаторы.
+export type OwnBooking = Booking & {
+  booking_id: string;
+  lab_id: string;
+  mine: true;
+};
+
 // Состояние стенда. TODO: уточнить поля после появления API брони
 export type BoardSession =
   | {

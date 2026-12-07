@@ -86,7 +86,7 @@ function notifySessionExpired(requestVersion: number) {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   withCsrf?: boolean;
 }

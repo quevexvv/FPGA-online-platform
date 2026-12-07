@@ -17,13 +17,14 @@ import {
 } from '@fluentui/react-components';
 import { Dismiss24Regular } from '@fluentui/react-icons';
 import { useBookingSlots } from '@/hooks/useBookingSlots';
-import { Booking, BookingCreate, BookingLab } from '@/types';
-import { createBooking, getMyBookings } from '@/api/bookings';
+import { Booking, BookingCreate, BookingLab, OwnBooking } from '@/types';
+import { createBooking, getCurrentBooking } from '@/api/bookings';
 import { ApiError, ApiConnectionError, getApiSessionVersion } from '@/api/client';
 import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
 import { labLockReason } from '@/components/labs/labLockReason';
 import { MonthCalendar } from './MonthCalendar';
 import {
+  type BookingSuggestion,
   formatBookingDate,
   formatBookingTime,
   getBookingBounds,
@@ -138,17 +139,19 @@ function describeBookingError(error: unknown): string {
 
 interface BookingDialogContentProps {
   lab: BookingLab;
-  initialSlotId: string | null;
+  initialSuggestion: BookingSuggestion | null;
+  canBook: boolean;
   isSubmitting: boolean;
   onSubmittingChange: (submitting: boolean) => void;
   onSlotsChanged: () => void;
-  onBooked: (booking: Booking) => void;
+  onBooked: (booking: OwnBooking) => void;
 }
 
 // При каждом открытии выбор даты и интервала начинается заново.
 const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
   lab,
-  initialSlotId,
+  initialSuggestion,
+  canBook,
   isSubmitting,
   onSubmittingChange,
   onSlotsChanged,
@@ -158,9 +161,18 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
   const [today] = useState(getTomskToday);
   const [month, setMonth] = useState(today);
   const [date, setDate] = useState(today);
-  const [slotId, setSlotId] = useState<string | null>(initialSlotId);
-  const [startInput, setStartInput] = useState<string | null>(null);
-  const [durationInput, setDurationInput] = useState<string | null>(null);
+  const [slotId, setSlotId] = useState<string | null>(initialSuggestion?.slot_id ?? null);
+  const [startInput, setStartInput] = useState<string | null>(
+    initialSuggestion ? formatBookingTime(Date.parse(initialSuggestion.starts_at)) : null,
+  );
+  const [durationInput, setDurationInput] = useState<string | null>(
+    initialSuggestion
+      ? String(
+          (Date.parse(initialSuggestion.ends_at) - Date.parse(initialSuggestion.starts_at)) /
+            60_000,
+        )
+      : null,
+  );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const pending = useRef(false);
   const { slots, error, retry } = useBookingSlots(toDateKey(date), lab.lab_id);
@@ -208,7 +220,7 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
   };
 
   const handleBook = async () => {
-    if (!reservation || pending.current) return;
+    if (!reservation || !canBook || pending.current) return;
     pending.current = true;
     const requestVersion = getApiSessionVersion();
     onSubmittingChange(true);
@@ -226,10 +238,9 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
       if (isMutationOutcomeUnknown(err)) {
         // Если POST мог выполниться, проверяем результат чтением своих броней.
         try {
-          const bookings = await getMyBookings();
+          const confirmed = await getCurrentBooking();
           if (requestVersion !== getApiSessionVersion()) return;
-          const confirmed = bookings.find((booking) => matchesReservation(booking, reservation));
-          if (confirmed) {
+          if (confirmed && matchesReservation(confirmed, reservation)) {
             onBooked(confirmed);
             return;
           }
@@ -371,6 +382,12 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
               </p>
             ))}
 
+          {!canBook && (
+            <p className={styles.hint}>
+              Проверяем вашу бронь. Если проверка не удаётся, закройте окно и обновите данные.
+            </p>
+          )}
+
           {submitError && (
             <p className={styles.error} role="alert">
               {submitError}
@@ -385,7 +402,11 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
             Отмена
           </Button>
         </DialogTrigger>
-        <Button appearance="primary" disabled={!reservation || isSubmitting} onClick={handleBook}>
+        <Button
+          appearance="primary"
+          disabled={!reservation || !canBook || isSubmitting}
+          onClick={handleBook}
+        >
           {isSubmitting ? 'Бронируем...' : 'Забронировать'}
         </Button>
       </DialogActions>
@@ -396,16 +417,18 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
 interface BookingDialogProps {
   open: boolean;
   lab: BookingLab;
-  initialSlotId: string | null;
+  initialSuggestion: BookingSuggestion | null;
+  canBook: boolean;
   onOpenChange: (open: boolean) => void;
   onSlotsChanged: () => void;
-  onBooked: (booking: Booking) => void;
+  onBooked: (booking: OwnBooking) => void;
 }
 
 export const BookingDialog: React.FC<BookingDialogProps> = ({
   open,
   lab,
-  initialSlotId,
+  initialSuggestion,
+  canBook,
   onOpenChange,
   onSlotsChanged,
   onBooked,
@@ -424,7 +447,8 @@ export const BookingDialog: React.FC<BookingDialogProps> = ({
         {open && (
           <BookingDialogContent
             lab={lab}
-            initialSlotId={initialSlotId}
+            initialSuggestion={initialSuggestion}
+            canBook={canBook}
             isSubmitting={isSubmitting}
             onSubmittingChange={setIsSubmitting}
             onSlotsChanged={onSlotsChanged}

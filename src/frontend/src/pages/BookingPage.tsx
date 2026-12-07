@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Button, Field, makeStyles, Select, Spinner, tokens } from '@fluentui/react-components';
 import { BookingDialog } from '@/components/booking/BookingDialog';
 import { SessionCard } from '@/components/booking/SessionCard';
+import { MyBookingCard } from '@/components/booking/MyBookingCard';
 import { SlotGrid } from '@/components/booking/SlotGrid';
 import {
   bookingLabel,
+  type BookingSuggestion,
+  getBookingSuggestions,
   formatBookingDate,
   getTomskToday,
   toDateKey,
@@ -12,9 +15,10 @@ import {
 import { mockBoardSession } from '@/components/booking/bookingMock';
 import { getBookingLabs } from '@/api/bookings';
 import { describeApiError } from '@/api/errorMessages';
+import { useCurrentBooking } from '@/hooks/useCurrentBooking';
 import { useBookingSlots } from '@/hooks/useBookingSlots';
 import { labLockReason } from '@/components/labs/labLockReason';
-import { Booking, BookingLab } from '@/types';
+import { OwnBooking, BookingLab } from '@/types';
 import { useAuth } from '@/auth/AuthContext';
 
 const useStyles = makeStyles({
@@ -45,7 +49,12 @@ const useStyles = makeStyles({
     marginTop: '32px',
   },
   actionButton: {
-    minWidth: '280px',
+    minWidth: 'min(280px, 100%)',
+  },
+  error: {
+    margin: 0,
+    fontSize: '14px',
+    color: tokens.colorStatusDangerForeground1,
   },
   notice: {
     margin: 0,
@@ -56,37 +65,51 @@ const useStyles = makeStyles({
 
 interface BookingAvailabilityProps {
   lab: BookingLab;
+  canBook: boolean;
+  onBooked: (booking: OwnBooking) => void;
+  onConflict: () => void;
 }
 
 // Выбор лабораторной меняет доступные интервалы и сбрасывает прежний выбор.
-const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
+const BookingAvailability: React.FC<BookingAvailabilityProps> = ({
+  lab,
+  canBook,
+  onBooked,
+  onConflict,
+}) => {
   const styles = useStyles();
   const { user } = useAuth();
   const [today] = useState(getTomskToday);
   const { slots, error, retry } = useBookingSlots(toDateKey(today), lab.lab_id);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [initialSlotId, setInitialSlotId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const selectedSlot = slots?.find((slot) => slot.slot_id === selectedId) ?? null;
+  const [initialSuggestion, setInitialSuggestion] = useState<BookingSuggestion | null>(null);
+  const suggestions = getBookingSuggestions(slots ?? [], lab.min_minutes, lab.max_minutes);
+  const selectedSlot = suggestions.find((slot) => slot.id === selectedId) ?? null;
+  const allowed = canBook && user?.role === 'student';
 
-  const openDialog = (slotId: string | null) => {
-    setInitialSlotId(slotId);
+  const openDialog = (suggestion: BookingSuggestion | null) => {
+    if (!allowed) return;
+    setInitialSuggestion(suggestion);
     setIsDialogOpen(true);
   };
 
-  const handleBooked = (booking: Booking) => {
-    setNotice(`Бронь создана: ${bookingLabel(booking)}`);
+  const handleBooked = (booking: OwnBooking) => {
     setSelectedId(null);
     setIsDialogOpen(false);
+    onBooked(booking);
+  };
+
+  const handleSlotsChanged = () => {
     retry();
+    onConflict();
   };
 
   return (
     <>
       <section aria-labelledby="today-slots-title">
         <h2 id="today-slots-title" className={styles.sectionTitle}>
-          Свободные интервалы на {formatBookingDate(today)} (Томск)
+          Ближайшее свободное время на {formatBookingDate(today)} (Томск)
         </h2>
         {error ? (
           <div role="alert">
@@ -96,7 +119,12 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
         ) : slots === null ? (
           <Spinner label="Загружаем свободные интервалы..." />
         ) : (
-          <SlotGrid slots={slots} selectedId={selectedId} onSelect={setSelectedId} />
+          <SlotGrid
+            slots={suggestions}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            disabled={!allowed}
+          />
         )}
 
         <div className={styles.actions}>
@@ -104,8 +132,8 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
             className={styles.actionButton}
             appearance="primary"
             size="large"
-            disabled={!selectedSlot || user?.role !== 'student'}
-            onClick={() => selectedSlot && openDialog(selectedSlot.slot_id)}
+            disabled={!selectedSlot || !allowed}
+            onClick={() => selectedSlot && openDialog(selectedSlot)}
           >
             Забронировать слот
           </Button>
@@ -113,7 +141,7 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
             className={styles.actionButton}
             appearance="secondary"
             size="large"
-            disabled={user?.role !== 'student'}
+            disabled={!allowed}
             onClick={() => openDialog(null)}
           >
             Выбрать другое время
@@ -121,18 +149,23 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
           {user?.role !== 'student' && (
             <p className={styles.notice}>Бронировать стенд могут только студенты.</p>
           )}
-          <p className={styles.notice} aria-live="polite">
-            {notice}
-          </p>
         </div>
       </section>
 
       <BookingDialog
         open={isDialogOpen}
         lab={lab}
-        initialSlotId={initialSlotId}
-        onOpenChange={setIsDialogOpen}
-        onSlotsChanged={retry}
+        initialSuggestion={initialSuggestion}
+        canBook={allowed}
+        onOpenChange={(open) => {
+          setIsDialogOpen(open);
+          if (!open) {
+            setSelectedId(null);
+            retry();
+            onConflict();
+          }
+        }}
+        onSlotsChanged={handleSlotsChanged}
         onBooked={handleBooked}
       />
     </>
@@ -141,6 +174,8 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({ lab }) => {
 
 export const BookingPage: React.FC = () => {
   const styles = useStyles();
+  const own = useCurrentBooking();
+  const [notice, setNotice] = useState<{ message: string; error: boolean } | null>(null);
   const [labs, setLabs] = useState<BookingLab[] | null>(null);
   const [labId, setLabId] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -174,11 +209,56 @@ export const BookingPage: React.FC = () => {
     setReloadCount((count) => count + 1);
   };
 
+  const handleBookingChanged = (booking: OwnBooking) => {
+    own.accept(booking);
+    setNotice({
+      message:
+        booking.state === 'cancelled'
+          ? 'Бронь отменена.'
+          : booking.state === 'active'
+            ? 'Присутствие подтверждено.'
+            : `Бронь создана: ${bookingLabel(booking)}`,
+      error: false,
+    });
+  };
+
+  const handleBookingError = (message: string) => {
+    setNotice({ message, error: true });
+    own.refresh();
+  };
+
   return (
     <div className={styles.page}>
       <SessionCard session={mockBoardSession} isDemo />
 
-      {error ? (
+      {notice && (
+        <p
+          className={notice.error ? styles.error : styles.notice}
+          role={notice.error ? 'alert' : 'status'}
+        >
+          {notice.message}
+        </p>
+      )}
+      {own.error && (
+        <div role="alert">
+          <p className={styles.error}>{own.error}</p>
+          <Button onClick={own.refresh} disabled={own.isChecking}>
+            Повторить
+          </Button>
+        </div>
+      )}
+      {own.booking ? (
+        <MyBookingCard
+          key={own.booking.booking_id}
+          booking={own.booking}
+          labTitle={labs?.find((item) => item.lab_id === own.booking?.lab_id)?.title}
+          disabled={own.isChecking || own.error !== null}
+          onChanged={handleBookingChanged}
+          onError={handleBookingError}
+        />
+      ) : !own.isLoaded ? (
+        !own.error && <Spinner label="Проверяем вашу бронь..." />
+      ) : error ? (
         <div role="alert">
           <p className={styles.notice}>{error}</p>
           <Button onClick={retryLabs}>Повторить</Button>
@@ -211,7 +291,13 @@ export const BookingPage: React.FC = () => {
             </Select>
           </Field>
           {lab ? (
-            <BookingAvailability key={lab.lab_id} lab={lab} />
+            <BookingAvailability
+              key={lab.lab_id}
+              lab={lab}
+              canBook={!own.error && !own.isChecking}
+              onBooked={handleBookingChanged}
+              onConflict={own.refresh}
+            />
           ) : (
             <p className={styles.notice}>Сейчас нет лабораторных, доступных для бронирования.</p>
           )}
