@@ -125,13 +125,14 @@ touch -- "$UNEXPECTED_LAUNCH"
 exit 1
 SYSTEMD
 chmod +x -- "$root/fake/systemd-run"
-for entry_type in missing malformed symlink fifo linked-catalog missing-config relative-catalog job-catalog; do
+for entry_type in missing malformed symlink hardlink fifo linked-catalog missing-config relative-catalog job-catalog; do
     expected=test_set_invalid
     catalog=$PUBLISHED_TESTS_DIR
     case "$entry_type" in
         missing) suffix=011; expected=test_set_unavailable ;;
         malformed) suffix=012 ;;
         symlink) suffix=013 ;;
+        hardlink) suffix=020 ;;
         fifo) suffix=014 ;;
         linked-catalog) suffix=015; catalog=$root/'linked catalog' ;;
         missing-config) suffix=017; catalog=; expected=test_set_unavailable ;;
@@ -143,6 +144,10 @@ for entry_type in missing malformed symlink fifo linked-catalog missing-config r
     case "$entry_type" in
         malformed) printf '[]\n' > "$entry" ;;
         symlink) ln -s -- "$PUBLISHED_TESTS_DIR/unused" "$entry" ;;
+        hardlink)
+            cp -- examples/published-testsets/sequential.json "$root/hardlink-source.json"
+            ln -- "$root/hardlink-source.json" "$entry"
+            ;;
         fifo) mkfifo -- "$entry" ;;
     esac
     upload "$id" "lab-$id"
