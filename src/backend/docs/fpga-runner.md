@@ -102,130 +102,18 @@ Mock здесь — доверенная тестовая настройка, о
 
 Студенту нужна действующая бронь. Порядок создания брони, данные для фронтенда, логи и таймер описаны в [контракте API](booking-frontend.md). Для нового демо используйте его раздел «Локальная демонстрация». Для фоновых запусков оставьте worker работающим на Linux-хосте с диспетчером.
 
-## Самостоятельная приёмка
+## Сквозная проверка
 
-Этот прогон проверяет одну отправку: выбор
-run_id и запуск команды пока ручные, дальнейший опрос и импорт автоматические.
-Использовать Linux, Python 3.11+, jq, make, gcc, Icarus и подготовленное окружение
-Quartus/systemd/UART. Аппаратные настройки остаются у интегратора.
+Для запуска сайта и двух демонстрационных работ используйте
+[инструкцию Docker Compose](../../../docs/docker.md). Обе работы проходили
+путь через сайт, C5G и отчёт. Их встроенные наборы полностью скрыты, поэтому
+при отсутствии открытых примеров на схеме платы в отчёте нет подсветки.
+Для проверки опубликованных наборов используйте
+[сценарий приёмки](../../fpga/docs/published-testsets-acceptance.md).
 
-### 1. Подготовить окружение
-
-Используйте актуальную рабочую копию `dev`: локальная доставка уже включена,
-дополнительные ветка и merge не нужны. Из корня репозитория:
-
-```bash
-make -C src/fpga all
-cd src/backend
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-export DATABASE_URL="sqlite:///$(pwd)/fpga-integration.sqlite3"
-python -m app.modules.labs.seed
-```
-
-### 2. Добавить отдельную техническую лабораторную Counter
-
-Штатную seed-лабораторную И не использовать для counter-v1.
-Следующий код создаёт отдельный тестовый Counter и его привязку, не меняя seed:
-
-```bash
-python - <<'PY'
-import json
-from pathlib import Path
-from uuid import UUID
-from sqlalchemy.orm import Session
-from app.core.config import get_settings
-from app.db.session import create_database_engine
-from app.modules.labs.models import Lab
-
-lab_id = UUID('b5f43be0-3f30-44b4-b891-721389962129')
-source = Path('../fpga/examples/counter/student_top.v').read_text()
-engine = create_database_engine(get_settings())
-with Session(engine) as db, db.begin():
-    lab = db.get(Lab, lab_id)
-    if lab is None:
-        db.add(Lab(id=lab_id, title='Техническая проверка: Counter',
-                   description='Приёмка интеграции, не лабораторная курса.',
-                   statement='Отправьте штатный пример counter/student_top.v.',
-                   template=source, interface_description='student_top(clk, reset, din, dout)',
-                   kind='sequential', is_published=True, is_demo=True))
-    elif lab.kind != 'sequential' or not lab.is_demo:
-        raise ValueError('This UUID already belongs to another laboratory')
-engine.dispose()
-state = Path.home() / '.local/share/fpga-platform'
-state.mkdir(parents=True, exist_ok=True)
-bindings = state / 'counter-bindings.json'
-bindings.write_text(json.dumps({'schema_version': 1, 'labs': {
-    str(lab_id): {'kind': 'sequential', 'test_set': 'counter-v1'}
-}}, indent=2))
-print('LAB_ID:', lab_id)
-print('BINDINGS:', bindings)
-PY
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-Терминал с сервером оставить работающим. В новом терминале из корня этой
-рабочей копии выполнить `cd src/frontend`, `npm ci`, `npm run dev`.
-Открыть http://localhost:5173. Если аккаунта нет, создать его в
-http://localhost:8000/docs через POST /auth/register, затем войти на сайте.
-Пароль выбрать свой, минимум 12 символов. Открыть технический Counter и отправить
-штатный исходник. Нормально, что до следующего шага статус остаётся queued.
-
-### 3. Запустить эту отправку
-
-В ответе GET /submissions/{submission_id}/run взять именно run_id, а не ID
-лабораторной или отправки. Его можно посмотреть в Network браузера либо в Swagger
-после POST /auth/login под тем же аккаунтом.
-
-В третьем терминале перейти в src/backend той же рабочей копии:
-
-```bash
-source .venv/bin/activate
-export DATABASE_URL="sqlite:///$(pwd)/fpga-integration.sqlite3"
-build_root="$(cd ../fpga && pwd)/build"
-mkdir -p -- "$build_root"
-jobs_root=$(mktemp -d "$build_root/acceptance.XXXXXXXX")
-mkdir -m 700 -- "$jobs_root/incoming"
-python -m app.integrations.fpga.runner \
-  --run-id UUID_ИЗ_ОТВЕТА_API \
-  --bindings "$HOME/.local/share/fpga-platform/counter-bindings.json" \
-  --dispatcher "$(cd ../fpga && pwd)/bin/fpga-dispatch" \
-  --jobs-root "$jobs_root" \
-  --run-config /АБСОЛЮТНЫЙ/ПУТЬ/К/integration.json \
-  --public-vector-index 0 \
-  --max-wait 1800
-```
-
-Подставьте UUID и абсолютный путь к конфигурации. Пример создаёт отдельный
-каталог заданий внутри `build`. Для повторного опроса той же попытки
-используйте сохранённый `jobs_root`.
-integration.json должен содержать реальные Quartus, USB-Blaster, UART и лимиты.
-Вызывать от пользователя с рабочим `systemctl --user`. Не ставить manual для
-обычного прогона: иначе fpga-run автоматически не запустится.
-
-### 4. Что считать успехом
-
-- На сайте: queued → running → finished, открытый тест и полный отчёт.
-- Для правильного Counter: result_status=passed и hardware_verified=true.
-- В каталоге runs/<run_id>/output: согласованные status.json и result.json.
-- Повтор команды с тем же run_id возвращает finished, повторной прошивки нет.
-- Mock, один лишь finished или зелёный тест CI не доказывают работу платы.
-
-Сценарий Counter подтверждён на C5G от отправки решения в браузере до полного
-отчёта в истории. Runner запустили вручную для одной попытки. При `din=0x001`
-после трёх тактов плата вернула ожидаемое `0x00003`. В отчёте показаны
-«Проверено на плате», один пройденный открытый тест и два активных младших
-светодиода. В JSON сохранены `status=passed` и `hardware_verified=true`.
-
-При ошибке не менять run_id для той же попытки. Проверить журналы
-`journalctl --user -u fpga-run-<run_id>.service` и output/logs.
-Если попытка завершилась с `disk_space_low`, проверьте свободное место через
-`df -h -- "$jobs_root"`. После выбора подходящего раздела отправьте решение
-заново и используйте новый `run_id`.
-Для разбора прислать run_id, state/stage/result_status из API и текст ошибки
-сборки/запуска без паролей и токенов. Если runner достиг max-wait, сервис не отменён:
-повторить ту же команду. В ручном режиме дождитесь finished перед запуском следующей попытки.
+При ошибке проверьте журнал воркера и `output/logs` задания. Если runner
+достиг `max-wait`, сервис не отменён: повторите опрос с тем же `run_id`.
+В ручном режиме дождитесь `finished` перед запуском следующей попытки.
 
 ## Логи и доступность платы для фронтенда
 

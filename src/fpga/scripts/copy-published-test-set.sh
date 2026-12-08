@@ -24,6 +24,8 @@ fi
 entry=/proc/self/fd/$catalog_fd/$id.json
 [[ ! -L $entry && ( ! -e $entry || -f $entry ) ]] || exit 5
 [[ -r $entry ]] || exit 4
+links=$(stat -c %h -- "$entry" 2>/dev/null) || exit 4
+[[ $links == 1 ]] || exit 5
 # Read at most one byte beyond the limit. The validated bytes are the ones
 # kept in the job, even when the catalog later stops serving this version.
 : > "$target"
