@@ -34,7 +34,9 @@ def test_local_role_management(tmp_path, monkeypatch):
 
         login(student_email)
         assert http.get("/admin/users").status_code == 403
-        assert http.get("/admin/").status_code == 403
+        response = http.get("/admin/", follow_redirects=False)
+        assert response.status_code == 303 and response.headers["location"] == "/admin/login"
+        assert 'id="login"' in http.get("/admin/").text
         student_cookies = dict(http.cookies)
         http.cookies.clear()
         monkeypatch.setattr(grant, "get_settings", lambda: settings)

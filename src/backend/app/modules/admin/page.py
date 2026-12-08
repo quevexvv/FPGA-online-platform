@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 
-from app.modules.admin.router import require_local_admin, require_loopback
+from app.modules.admin.router import require_loopback
 from app.modules.auth.router import Db, get_current_session
 
 pages = APIRouter(
@@ -31,7 +31,8 @@ def admin_page(request: Request, db: Db):
         if error.status_code != 401:
             raise
         return RedirectResponse("/admin/login", status_code=303)
-    require_local_admin(request, user)
+    if not user.local_admin:
+        return RedirectResponse("/admin/login", status_code=303)
     return FileResponse(assets / "admin.html", headers=page_headers)
 
 
