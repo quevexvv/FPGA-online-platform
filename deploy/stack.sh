@@ -77,7 +77,8 @@ start_worker() {
     systemctl --user is-active --quiet "$unit" && return 0
     local -a service_options=(
         --user --collect --no-ask-password --expand-environment=no
-        --unit="$unit" --service-type=exec --working-directory="$backend"
+        --unit="$unit" --service-type=notify --working-directory="$backend"
+        --property=TimeoutStartSec=30s
         --property=Restart=on-failure --property=RestartSec=3s
         --setenv=APP_ENV=production --setenv=FPGA_DATABASE_HOST=127.0.0.1
         --setenv="FPGA_DATABASE_PORT=${FPGA_DB_PORT:-55432}"

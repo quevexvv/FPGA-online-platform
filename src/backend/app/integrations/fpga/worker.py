@@ -1,5 +1,7 @@
 import argparse
 import logging
+import os
+import socket
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +22,13 @@ from app.modules.runs.models import Run
 from app.modules.submissions.models import Submission
 
 logger = logging.getLogger(__name__)
+
+
+def notify_ready(address: str) -> None:
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notifier:
+        notifier.sendto(b"READY=1", address)
 
 
 def queue_step(engine: Engine, client: DispatcherClient, bindings: LabBindings):
@@ -60,6 +69,7 @@ def main():
     parser.add_argument("--poll-interval", type=positive_seconds, default=3)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
+    notify_socket = os.environ.pop("NOTIFY_SOCKET", None)
     bindings = read_bindings(args.bindings)
     client = DispatcherClient(args.dispatcher, args.jobs_root, run_config=args.run_config)
     engine = create_database_engine(get_settings())
@@ -67,6 +77,9 @@ def main():
         while True:
             try:
                 heartbeat(engine, client)
+                if notify_socket:
+                    notify_ready(notify_socket)
+                    notify_socket = None
                 step = queue_step(engine, client, bindings)
                 if step and step[1] == "finished":
                     logger.info("Finished run %s", step[0])
