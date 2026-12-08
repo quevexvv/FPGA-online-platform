@@ -77,6 +77,12 @@ services:
 
   admin:
     <<: *backend
+    image: "${FPGA_STACK_PROJECT:?Run deploy/stack.sh}:admin"
+    build:
+      context: ./src/backend
+      target: admin
+      additional_contexts:
+        admin_assets: ./src/frontend/admin
     restart: unless-stopped
     network_mode: host
     environment:
