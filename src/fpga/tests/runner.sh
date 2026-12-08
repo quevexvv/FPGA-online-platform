@@ -41,10 +41,13 @@ third=aaaaaaaa-bbbb-cccc-dddd-000000000003
 fourth=aaaaaaaa-bbbb-cccc-dddd-000000000004
 
 register() {
-    local id=$1 upload=$FPGA_JOBS_ROOT/incoming/$1
+    local id=$1 upload=$FPGA_JOBS_ROOT/incoming/$1 kind=${2:-sequential} test_set=${3:-counter-v1}
+    local example=counter
+    [[ $kind != combinational ]] || example=combinational
     mkdir -p -- "$upload/src"
-    jq --arg id "$id" '.run_id=$id' examples/manifest.json > "$upload/manifest.json"
-    cp -- examples/counter/student_top.v "$upload/src/student_top.v"
+    jq --arg id "$id" --arg kind "$kind" --arg test_set "$test_set" \
+        '.run_id=$id | .kind=$kind | .test_set=$test_set' examples/manifest.json > "$upload/manifest.json"
+    cp -- "examples/$example/student_top.v" "$upload/src/student_top.v"
     bin/fpga-dispatch submit --run-id "$id" --mode hardware >/dev/null
 }
 run() {
@@ -456,3 +459,63 @@ FRAMES
     esac
 done
 echo 'PASS: UART probe, masked pass, full mismatch and partial board result'
+
+export PUBLISHED_TESTS_DIR=$root/'published catalog'
+mkdir -- "$PUBLISHED_TESTS_DIR"
+for kind in sequential combinational; do
+    if [[ $kind == sequential ]]; then
+        id=aaaaaaaa-bbbb-cccc-dddd-000000000035
+        cat > "$root/frames" <<'FRAMES'
+1Q0000 1D00000
+1S0000 1K00000
+1Q0000 1D00000
+1R0000 1K00000
+1I0001 1K00000
+1S0001 1K00000
+1Q0000 1D00001
+1I0001 1K00000
+1S0002 1K00000
+1Q0000 1D00003
+1R0000 1K00000
+1I0001 1K00000
+1S0000 1K00000
+1Q0000 1D00000
+1I0002 1K00000
+1S0003 1K00000
+1Q0000 1D00006
+FRAMES
+    else
+        id=aaaaaaaa-bbbb-cccc-dddd-000000000036
+        cat > "$root/frames" <<'FRAMES'
+1Q0000 1D00000
+1S0000 1K00000
+1Q0000 1D00000
+1I0001 1K00000
+1S0000 1K00000
+1Q0000 1D00001
+1I02aa 1K00000
+1S0000 1K00000
+1Q0000 1D002aa
+1I03ff 1K00000
+1S0000 1K00000
+1Q0000 1D003ff
+1I0155 1K00000
+1S0000 1K00000
+1Q0000 1D00155
+FRAMES
+    fi
+    published=$PUBLISHED_TESTS_DIR/lab-$id.json
+    fixture=examples/published-testsets/$kind.json
+    cp -- "$fixture" "$published"
+    register "$id" "$kind" "lab-$id"
+    cmp -- "$fixture" "$runs/$id/work/test-set.json"
+    rm -- "$published"
+    bin/fpga-dispatch submit --run-id "$id" --mode hardware |
+        jq -e '.disposition == "existing"' >/dev/null
+    printf '%s\n' ok > "$runs/$id/work/quartus/scenario"
+    run_with_peer "$root/frames"
+    check_result "$id" passed
+    jq -e '.hardware_verified and .summary == {planned:4,executed:4,passed:4,failed:0}' \
+        "$runs/$id/output/result.json" >/dev/null
+done
+echo 'PASS: published sets execute with a pinned snapshot and fixture stages'

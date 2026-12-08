@@ -9,6 +9,7 @@ Usage: fpga-dispatch submit --run-id <uuid> --mode hardware|mock
   fpga-dispatch lab4-demo <cable-name> <device-index> <uart-device>
 
 FPGA_JOBS_ROOT задаёт корень incoming и runs.
+PUBLISHED_TESTS_DIR задаёт отдельный служебный каталог опубликованных наборов.
 Submit регистрирует задания и запускает пользовательский сервис systemd.
 FPGA_DISPATCH_LAUNCH=manual оставляет запуск оператору.
 Cleanup удаляет данные завершённого задания после их сохранения бэкендом.
@@ -202,9 +203,9 @@ mv -T -- "$upload" "$pending/upload"
 mkdir -p -- "$ready/work" "$ready/output/logs" "$ready/control"
 preparation=0
 bash "$project/scripts/prepare-job.sh" "$pending/upload" "$ready/work" "$run_id" "$mode" || preparation=$?
-# Invalid HDL is a completed submission. Invalid packages remain unregistered.
+# HDL and published catalog failures are completed submissions.
 case "$preparation" in
-    0|3) ;;
+    0|3|4|5) ;;
     *) exit "$preparation" ;;
 esac
 cp -R -- "$pending/upload" "$ready/input"
@@ -215,9 +216,16 @@ read -r boot_id < /proc/sys/kernel/random/boot_id
 jq -cn --arg launch "$launch" --arg boot_id "$boot_id" \
     '{launch:$launch,boot_id:$boot_id}' > "$ready/control/launch.json"
 publish_run_status "$ready/output" "$run_id" "$mode" '' starting dispatch
-if [[ $preparation == 3 ]]; then
-    publish_run_result "$ready/output" "$run_id" "$mode" '' invalid_input validating \
-        hdl_invalid 'HDL violates the source rules or required student_top interface'
+case "$preparation" in
+    3) publish_run_result "$ready/output" "$run_id" "$mode" '' invalid_input validating \
+        hdl_invalid 'HDL violates the source rules or required student_top interface' ;;
+    4) publish_run_result "$ready/output" "$run_id" "$mode" '' internal_error validating \
+        test_set_unavailable 'Published test set is unavailable' ;;
+    5) publish_run_result "$ready/output" "$run_id" "$mode" '' internal_error validating \
+        test_set_invalid 'Published test set is invalid' ;;
+esac
+if [[ $preparation != 0 ]]; then
+    rm -f -- "$ready/work/test-set.json"
     rmdir -- "$ready/work"
 fi
 

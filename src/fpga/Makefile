@@ -74,6 +74,7 @@ test: all build/test-uart-peer
 	@bash tests/display-observations.sh
 	@bash tests/demo-submit.sh
 	@bash tests/prepare-job.sh
+	@bash tests/published-test-set.sh
 	@bash tests/build-sram-helper.sh
 	@$(MAKE) --no-print-directory test-protocol
 

@@ -35,20 +35,27 @@ test_set=$(jq -r '.test_set' <<< "$manifest")
 kind=$(jq -r '.kind' <<< "$manifest")
 language=$(jq -r '.language // "verilog"' <<< "$manifest")
 vectors=$project/testsets/$test_set.json
+published=false
 if [[ $mode == mock ]]; then
     case "$test_set:$kind" in
         counter-v1:sequential|combinational-v1:combinational) ;;
         mock-uart-error-v1:sequential) vectors=$project/testsets/counter-v1.json ;;
         *) invalid 'unknown or incompatible mock model' ;;
     esac
+elif [[ $test_set == lab-* ]]; then
+    [[ $test_set =~ ^lab-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
+        invalid 'invalid published test set ID'
+    published=true
 fi
-[[ -f $vectors && ! -L $vectors ]] || invalid 'unknown test set'
-if ! jq -es -f "$project/scripts/test-set.jq" "$vectors" >/dev/null; then
-    echo 'prepare-job: installed test set is malformed' >&2
-    exit 1
-fi
-if [[ $kind == combinational ]] && ! jq -e 'all(.[]; .steps == 0)' "$vectors" >/dev/null; then
-    invalid 'combinational jobs require zero-step vectors'
+if [[ $published == false ]]; then
+    [[ -f $vectors && ! -L $vectors ]] || invalid 'unknown test set'
+    if ! jq -es -f "$project/scripts/test-set.jq" "$vectors" >/dev/null; then
+        echo 'prepare-job: installed test set is malformed' >&2
+        exit 1
+    fi
+    if [[ $kind == combinational ]] && ! jq -e 'all(.[]; .steps == 0)' "$vectors" >/dev/null; then
+        invalid 'combinational jobs require zero-step vectors'
+    fi
 fi
 
 source_list=$(jq -r '.sources[]' <<< "$manifest")
@@ -73,6 +80,9 @@ file_count=$(find -P "$input" -type f -printf x | wc -c)
 if [[ $mode == mock ]]; then
     cp -- "$vectors" "$work/test-set.json"
     exit 0
+fi
+if [[ $published == true ]]; then
+    bash "$project/scripts/copy-published-test-set.sh" "$test_set" "$kind" "$work/test-set.json"
 fi
 
 wrapper=(fpga_wrapper dut_control clock_burst uart_service uart_commands uart_rx uart_tx)
@@ -129,7 +139,9 @@ fi
 mkdir -- "$work/hdl" "$work/quartus"
 cp -- "${wrapper_files[@]}" "$work/hdl/"
 cp -- "$project/quartus/wrapper_base.qsf" "$project/quartus/wrapper.sdc" "$work/quartus/"
-cp -- "$vectors" "$work/test-set.json"
+if [[ $published == false ]]; then
+    cp -- "$vectors" "$work/test-set.json"
+fi
 printf '%s\n' 'QUARTUS_VERSION = "23.1"' 'PROJECT_REVISION = "job"' > "$work/quartus/job.qpf"
 {
     printf '%s\n' 'source wrapper_base.qsf' 'set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files'
