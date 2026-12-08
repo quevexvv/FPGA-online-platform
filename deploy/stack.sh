@@ -110,37 +110,38 @@ seed_demo() (
 )
 
 reset_stack() {
+    local queue_lock queue_fd active activity
     lock_state
+    [[ ! -L $state/catalog && ! -L $state/jobs ]] ||
+        fail 'Refusing to reset a stack with linked data directories.'
+    if [[ -d $state/jobs ]]; then
+        queue_lock=$state/jobs/.backend-queue.lock
+        [[ ! -L $queue_lock && ( ! -e $queue_lock || -f $queue_lock ) ]] ||
+            fail 'Could not verify that the FPGA worker is idle.'
+        # Keep the worker from claiming or dispatching a job between the check and stop.
+        exec {queue_fd}>> "$queue_lock"
+        flock -n "$queue_fd" || fail 'The FPGA worker is processing the queue. Try again shortly.'
+        active=$(systemctl --user list-units 'fpga-run-*.service' --state=active,activating,deactivating,reloading --no-legend --plain) ||
+            fail 'Could not verify that FPGA jobs have stopped.'
+        [[ -z $active ]] || fail 'Wait for FPGA jobs to finish before resetting the stack.'
+        for activity in "$state"/jobs/runs/*/control/activity.lock; do
+            [[ -e $activity || -L $activity ]] || continue
+            if [[ ! -f $activity || -L $activity ]] || ! flock -n -- "$activity" true; then
+                fail 'Could not verify that FPGA jobs have stopped.'
+            fi
+        done
+    fi
+    [[ -f $password_file && ! -L $password_file && -s $password_file ]] ||
+        fail 'Refusing to reset a stack with a missing or invalid database password file.'
     stop_worker
 
-    if [[ -e $password_file || -L $password_file ]]; then
-        [[ -f $password_file && ! -L $password_file ]] ||
-            fail 'Refusing to reset a stack with an invalid database password file.'
-        [[ ! -L $state/catalog && ! -L $state/jobs ]] ||
-            fail 'Refusing to reset a stack with linked data directories.'
-        if [[ -d $state/jobs ]]; then
-            local active activity
-            active=$(systemctl --user list-units 'fpga-run-*.service' --state=active,activating,deactivating,reloading --no-legend --plain) ||
-                fail 'Could not verify that FPGA jobs have stopped.'
-            [[ -z $active ]] || fail 'Wait for FPGA jobs to finish before resetting the stack.'
-            for activity in "$state"/jobs/runs/*/control/activity.lock; do
-                [[ -e $activity || -L $activity ]] || continue
-                if [[ ! -f $activity || -L $activity ]] || ! flock -n -- "$activity" true; then
-                    fail 'Could not verify that FPGA jobs have stopped.'
-                fi
-            done
-        fi
-    fi
-
     "${compose[@]}" down --volumes
-    if [[ -f $password_file ]]; then
-        # Registered job inputs are read-only after submission.
-        if [[ -d $state/jobs ]]; then
-            find -P "$state/jobs" -xdev -type d -exec chmod u+w -- {} +
-        fi
-        rm -rf --one-file-system -- "$state/jobs" "$state/catalog"
-        rm -f -- "$state/demo-bindings.json" "$password_file"
+    # Registered job inputs are read-only after submission.
+    if [[ -d $state/jobs ]]; then
+        find -P "$state/jobs" -xdev -type d -exec chmod u+w -- {} +
     fi
+    rm -rf --one-file-system -- "$state/jobs" "$state/catalog"
+    rm -f -- "$state/demo-bindings.json" "$password_file"
     printf 'Stack data reset. Run up to create a fresh database.\n'
 }
 
