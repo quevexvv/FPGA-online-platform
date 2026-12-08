@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Управление ролями · FPGA</title>
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/admin/admin.js" defer></script>
+</head>
+<body>
+  <header><span>FPGA Remote Lab</span><button id="logout" type="button" hidden>Выйти</button></header>
+  <main>
+    <h1>Управление ролями</h1>
+    <p id="status" role="status">Для работы панели нужен JavaScript.</p>
+    <form id="login" hidden>
+      <label>Электронная почта <input type="email" name="email" autocomplete="username" required></label>
+      <label>Пароль <input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit" class="primary">Войти</button>
+    </form>
+    <section id="accounts" aria-label="Учётные записи" hidden>
+      <table id="account-table" hidden>
+        <thead><tr><th scope="col">Учётная запись</th><th scope="col">Роль</th><th scope="col">Действие</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <nav aria-label="Страницы списка" hidden>
+        <a id="previous">Назад</a><span id="page"></span><a id="next">Далее</a>
+      </nav>
+    </section>
+  </main>
+  <template id="account-row">
+    <tr>
+      <th scope="row"><strong></strong><span class="email"></span></th>
+      <td class="role"></td>
+      <td><button type="button"></button><span class="managed" hidden>Локальное назначение</span></td>
+    </tr>
+  </template>
+</body>
+</html>

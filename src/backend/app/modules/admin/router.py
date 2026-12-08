@@ -11,12 +11,18 @@ from app.modules.auth.schemas import UserPublic
 from app.modules.users.models import User
 
 
-def require_local_admin(request: Request, user: Annotated[User, Depends(get_current_user)]):
+def require_loopback(request: Request) -> None:
     try:
         local = request.client and ip_address(request.client.host).is_loopback
     except ValueError:
         local = False
-    if not local or not user.local_admin:
+    if not local:
+        raise HTTPException(403, "Loopback access required")
+
+
+def require_local_admin(request: Request, user: Annotated[User, Depends(get_current_user)]) -> None:
+    require_loopback(request)
+    if not user.local_admin:
         raise HTTPException(403, "Local administrator required")
 
 

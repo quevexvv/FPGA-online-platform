@@ -1,4 +1,4 @@
-"""Create an isolated SQLite demo of two bookable FPGA laboratories."""
+"""Install two bookable FPGA demo labs, optionally with local SQLite demo accounts."""
 
 import argparse
 import json
@@ -35,9 +35,8 @@ LABS = (
 )
 
 
-def prepare_demo(db: Session):
+def prepare_demo_labs(db: Session) -> LabBindings:
     targets = {}
-    credentials = []
     template = (
         "module student_top(input wire clk, reset, input wire [9:0] din, "
         "output wire [17:0] dout);\n    // TODO: implement student_top\nendmodule\n"
@@ -64,6 +63,12 @@ def prepare_demo(db: Session):
         if not db.get(LabPolicy, lab_id):
             db.add(LabPolicy(lab_id=lab_id, position=position))
         targets[lab_id] = LabTarget(kind=kind, test_set=test_set)
+    return LabBindings(schema_version=1, labs=targets)
+
+
+def prepare_demo(db: Session):
+    bindings = prepare_demo_labs(db)
+    credentials = []
     for role in ("student", "teacher"):
         email = f"fpga-demo-{role}@example.com"
         if not find_user(db, email):
@@ -77,20 +82,28 @@ def prepare_demo(db: Session):
                 )
             )
             credentials.append((email, password))
-    return LabBindings(schema_version=1, labs=targets), credentials
+    return bindings, credentials
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bindings", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--bindings", type=Path)
+    mode.add_argument("--labs-only", action="store_true", help="Print lab bindings only")
     args = parser.parse_args()
     settings = get_settings()
-    if settings.app_env not in ("development", "test") or not settings.database_url.startswith(
-        "sqlite:"
+    if not args.labs_only and (
+        settings.app_env not in ("development", "test")
+        or not settings.database_url.startswith("sqlite:")
     ):
         parser.error("Use a separate local SQLite development database")
     engine = create_database_engine(settings)
     try:
+        if args.labs_only:
+            with Session(engine) as db, db.begin():
+                bindings = prepare_demo_labs(db)
+            print(bindings.model_dump_json(indent=2))
+            return
         with Session(engine) as db, db.begin():
             bindings, credentials = prepare_demo(db)
             if args.bindings.exists():
