@@ -14,8 +14,9 @@ from app.modules.bookings.demo import prepare_demo
 def test_local_role_management(tmp_path, monkeypatch):
     settings = Settings(database_url=f"sqlite:///{tmp_path}/site.db")
     local = create_local_app(settings)
+    admin_paths = ("/admin/", "/admin/login", "/admin/users", "/admin/admin.css", "/admin/admin.js")
     with TestClient(create_app(settings)) as public:
-        for path in ("/admin/", "/admin/login", "/admin/users", "/admin/admin.js"):
+        for path in admin_paths:
             assert public.get(path).status_code == 404
     with TestClient(local, base_url="http://localhost", client=("127.0.0.1", 1234)) as http:
         response = http.get("/admin/", follow_redirects=False)
@@ -48,12 +49,13 @@ def test_local_role_management(tmp_path, monkeypatch):
         assert response.status_code == 200 and '<table id="account-table"' in response.text
         assert response.headers["cache-control"] == "no-store"
         assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+        assert http.get("/admin/admin.css").headers["content-type"].startswith("text/css")
         assert http.get("/admin/admin.js").headers["content-type"].startswith("text/javascript")
         with closing(
             TestClient(local, base_url="http://localhost", client=("192.0.2.1", 1234))
         ) as remote:
             remote.cookies.update(http.cookies)
-            for path in ("/admin/", "/admin/login", "/admin/users", "/admin/admin.js"):
+            for path in admin_paths:
                 assert remote.get(path).status_code == 403
         cross_origin = http.get("/admin/users", headers={"Origin": "http://localhost:5173"})
         assert "access-control-allow-origin" not in cross_origin.headers

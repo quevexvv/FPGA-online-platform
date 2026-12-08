@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,7 +10,8 @@ from app.modules.auth.router import Db, get_current_session
 pages = APIRouter(
     prefix="/admin", dependencies=[Depends(require_loopback)], include_in_schema=False
 )
-assets = Path(__file__).parent
+frontend_assets = Path(__file__).resolve().parents[4] / "frontend" / "admin"
+assets = Path(os.environ.get("FPGA_ADMIN_ASSETS_DIR", frontend_assets))
 page_headers = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "

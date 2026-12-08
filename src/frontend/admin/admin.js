@@ -38,14 +38,20 @@ login.addEventListener('submit', async (event) => {
   announce('Выполняется вход…');
   try {
     try {
-      await request('/auth/login', { method: 'POST', body: Object.fromEntries(new FormData(login)) });
+      await request('/auth/login', {
+        method: 'POST',
+        body: Object.fromEntries(new FormData(login)),
+      });
     } finally {
       login.elements.password.value = '';
     }
     await request('/admin/users?limit=1');
     location.replace('/admin/');
   } catch (code) {
-    announce(code === 401 ? 'Проверьте почту и пароль.' : errorMessage(code, 'Вход не удался.'), true);
+    announce(
+      code === 401 ? 'Проверьте почту и пароль.' : errorMessage(code, 'Вход не удался.'),
+      true,
+    );
     submit.disabled = false;
   }
 });
@@ -74,7 +80,10 @@ function accountRow(account) {
     role.textContent = account.local_admin ? `${text}, администратор` : text;
     action.textContent = account.role === 'student' ? 'Выдать роль' : 'Отозвать роль';
     action.classList.toggle('primary', account.role === 'student');
-    action.setAttribute('aria-label', `${action.textContent} преподавателя для ${account.full_name}`);
+    action.setAttribute(
+      'aria-label',
+      `${action.textContent} преподавателя для ${account.full_name}`,
+    );
     action.hidden = account.local_admin;
     managed.hidden = !account.local_admin;
   }
@@ -84,10 +93,13 @@ function accountRow(account) {
     action.disabled = true;
     announce('Роль обновляется…');
     try {
-      Object.assign(account, await withCsrf(`/admin/users/${account.id}/role`, {
-        method: 'PATCH',
-        body: { role: nextRole },
-      }));
+      Object.assign(
+        account,
+        await withCsrf(`/admin/users/${account.id}/role`, {
+          method: 'PATCH',
+          body: { role: nextRole },
+        }),
+      );
       showRole();
       announce(`${account.full_name} — ${roles[account.role]}.`);
     } catch (code) {
@@ -103,9 +115,12 @@ async function loadAccounts() {
   logout.hidden = false;
   announce('Загружаем учётные записи…');
   const page = Number(new URLSearchParams(location.search).get('page')) || 1;
-  const current = Number.isSafeInteger(page) && page > 0 && page <= Math.floor(2 ** 31 / pageSize) ? page : 1;
+  const current =
+    Number.isSafeInteger(page) && page > 0 && page <= Math.floor(2 ** 31 / pageSize) ? page : 1;
   try {
-    const users = await request(`/admin/users?limit=${pageSize + 1}&offset=${(current - 1) * pageSize}`);
+    const users = await request(
+      `/admin/users?limit=${pageSize + 1}&offset=${(current - 1) * pageSize}`,
+    );
     document.querySelector('tbody').replaceChildren(...users.slice(0, pageSize).map(accountRow));
     accounts.hidden = false;
     document.querySelector('#account-table').hidden = !users.length;
