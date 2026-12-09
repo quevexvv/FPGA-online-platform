@@ -58,3 +58,8 @@ class SubmissionHistoryItem(SubmissionSummary):
     open_total: int | None
     total_passed: int | None
     total_tests: int | None
+
+
+class SubmissionHistoryPage(BaseModel):
+    items: list[SubmissionHistoryItem]
+    total: int
