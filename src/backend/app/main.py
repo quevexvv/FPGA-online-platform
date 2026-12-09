@@ -17,6 +17,9 @@ from app.core.config import Settings, get_settings
 from app.db.session import create_database_engine, create_session_factory, get_db
 from app.modules.auth.router import router as auth_router
 from app.modules.bookings.router import router as bookings_router
+from app.modules.groups.router import router as groups_router
+from app.modules.groups.router import student_router
+from app.modules.labs.authoring import router as teacher_labs_router
 from app.modules.labs.router import router as labs_router
 from app.modules.submissions.router import router as submissions_router
 
@@ -42,7 +45,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = settings
     application.include_router(auth_router)
     application.include_router(bookings_router)
+    application.include_router(groups_router)
+    application.include_router(student_router)
     application.include_router(labs_router)
+    application.include_router(teacher_labs_router)
     application.include_router(submissions_router)
 
     @application.exception_handler(RequestValidationError)
@@ -57,8 +63,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def protect_private_responses(request, call_next):
         response = await call_next(request)
         if (
-            request.url.path == "/submissions"
-            or request.url.path.startswith(("/auth/", "/admin/", "/submissions/"))
+            request.url.path in ("/submissions", "/me/assignments")
+            or request.url.path.startswith(("/auth/", "/admin/", "/teacher/", "/submissions/"))
             or (
                 request.url.path.startswith("/labs/")
                 and request.url.path.rstrip("/").endswith("/submissions")
