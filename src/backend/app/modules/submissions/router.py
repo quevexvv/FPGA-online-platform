@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import PlainTextResponse
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -11,10 +12,12 @@ from app.modules.runs.models import Run
 from app.modules.runs.schemas import PublicLogs, RunPublic
 from app.modules.runs.service import get_run
 from app.modules.submissions import service
+from app.modules.submissions.models import Submission
 from app.modules.submissions.schemas import (
     SubmissionCreate,
     SubmissionDetail,
     SubmissionHistoryItem,
+    SubmissionHistoryPage,
     SubmissionSummary,
 )
 from app.modules.users.models import User
@@ -27,14 +30,19 @@ Db = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-@router.get("/submissions", response_model=list[SubmissionHistoryItem])
+@router.get("/submissions", response_model=list[SubmissionHistoryItem] | SubmissionHistoryPage)
 def history(
     user: CurrentUser,
     db: Db,
+    include_total: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    return service.history(db, user.id, limit, offset)
+    items = service.history(db, user.id, limit, offset)
+    if include_total:
+        total = db.scalar(select(func.count(Submission.id)).where(Submission.user_id == user.id))
+        return SubmissionHistoryPage(items=items, total=total)
+    return items
 
 
 @router.get(

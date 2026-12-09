@@ -282,9 +282,16 @@ def test_history_filters_lab_and_has_stable_pagination(client, headers):
     assert [row["id"] for row in records.json()] == [other["id"], *expected_ids]
     assert records.json()[0]["lab_title"] == "Other lab"
     assert client.get("/submissions?limit=1&offset=1").json() == records.json()[1:2]
+    assert client.get("/submissions?include_total=true&limit=1&offset=1").json() == {
+        "items": records.json()[1:2], "total": 3
+    }
+    assert client.get("/submissions?include_total=true&offset=99").json() == {
+        "items": [], "total": 3
+    }
     client.cookies.clear()
     assert client.get("/submissions").status_code == 401
     second_headers = login(client, "second@example.com")
+    assert client.get("/submissions?include_total=true").json() == {"items": [], "total": 0}
     own = submit(client, second_headers).json()
     assert [row["id"] for row in client.get("/submissions").json()] == [own["id"]]
 
