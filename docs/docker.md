@@ -80,6 +80,35 @@ bash deploy/stack.sh status
 значение для всех команд. Для обычной остановки с сохранением данных
 используйте `down`.
 
+## Запуск из PowerShell
+
+Используйте PowerShell 7.2 или новее и Docker Desktop в режиме Linux-контейнеров.
+Для полной локальной установки включите **Enable host networking** в
+**Settings → Resources → Network**. Эту возможность поддерживает Docker
+Desktop 4.34 и новее. Если нужны сайт, API и база, запустите `up -WebOnly`.
+[Настройка host networking](https://docs.docker.com/engine/network/drivers/host/#docker-desktop).
+
+Из корня репозитория выполните:
+
+```powershell
+.\deploy\stack.ps1 up
+.\deploy\stack.ps1 seed-demo
+.\deploy\stack.ps1 status
+```
+
+Сайт открывается на `http://127.0.0.1:5173/`, а админка при полном запуске —
+на `http://127.0.0.1:8001/admin/`. Для журналов используйте
+`.\deploy\stack.ps1 logs api`, для выдачи доступа к админке —
+`.\deploy\stack.ps1 grant-admin demo@example.com` (для отзыва добавьте `-Revoke`).
+Команда `.\deploy\stack.ps1 down` останавливает сервисы, а `reset` удаляет
+базу и локальные данные выбранного PowerShell-стека.
+
+По умолчанию состояние в Windows хранится в `%LOCALAPPDATA%\fpga-platform-powershell`.
+Для другого экземпляра задайте `FPGA_STACK_DIR` с отдельным каталогом. Дополнительно
+доступны те же переменные портов `FPGA_WEB_PORT`, `FPGA_ADMIN_PORT` и `FPGA_DB_PORT`.
+На Linux-хосте с подключённой платой запускайте аппаратную очередь через
+`bash deploy/stack.sh up --with-fpga`.
+
 ## Пример лабораторной
 
 После запуска стека загрузите демонстрационные работы «Счётчик» и

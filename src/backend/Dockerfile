@@ -8,6 +8,7 @@ COPY app ./app
 COPY migrations ./migrations
 COPY docker/with-database.sh /usr/local/bin/with-database
 RUN pip install --no-cache-dir .
+RUN sed -i 's/\r$//' /usr/local/bin/with-database
 
 USER 1000:1000
 ENTRYPOINT ["/bin/sh", "/usr/local/bin/with-database"]
