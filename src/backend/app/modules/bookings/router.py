@@ -74,8 +74,12 @@ def read_policy(lab_id: UUID, user: Current, db: Db):
     rule = db.get(LabPolicy, lab_id)
     if rule is None:
         return Policy()
-    return Policy(min_minutes=rule.min_minutes, max_minutes=rule.max_minutes,
-                  position=rule.position, deadline=utc(rule.deadline) if rule.deadline else None)
+    return Policy(
+        min_minutes=rule.min_minutes,
+        max_minutes=rule.max_minutes,
+        position=rule.position,
+        deadline=utc(rule.deadline) if rule.deadline else None,
+    )
 
 
 @router.put("/labs/{lab_id}/policy", response_model=Policy, dependencies=write)
