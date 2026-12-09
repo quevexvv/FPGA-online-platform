@@ -109,10 +109,15 @@ def test_calendar_auth_limits_deadline_progress_and_owner(site):
     assert report[0]["status"] == "passed" and report[1]["blocked_reason"] is None
     clock[0] += timedelta(minutes=10)
     assert http.post(f"/labs/{FIRST}/submissions", json=source, headers=h).status_code == 409
-    assert http.post(book, json=interval(25, 34), headers=h).status_code == 409
     assert http.post(book, json=interval(13, 23), headers=h).status_code == 422
     clock[0] += timedelta(minutes=18)
-    assert http.get("/me/labs").json()[0]["blocked_reason"] == "deadline"
+    entry = http.get("/me/labs").json()[0]
+    assert entry["blocked_reason"] is None and entry["deadline"]
+    gaps = http.get("/bookings/slots", params={"date": clock[0].date(), "lab_id": FIRST})
+    assert gaps.status_code == 200 and gaps.json()
+    assert http.post(book, json=interval(32, 41), headers=h).status_code == 201
+    clock[0] += timedelta(minutes=3)
+    assert http.post(f"/labs/{FIRST}/submissions", json=source, headers=h).status_code == 201
 
 
 def test_no_show_frees_board_at_boundary_and_short_slot_expires(site):
