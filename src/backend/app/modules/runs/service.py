@@ -3,15 +3,17 @@ from typing import get_args
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.modules.labs.models import RunVersion
 from app.modules.runs.models import Run
 from app.modules.runs.schemas import (
     ExecutorResult,
     ExecutorStatus,
     Mode,
     PublicError,
+    PublicLogs,
     RunPublic,
     Stage,
 )
@@ -57,7 +59,7 @@ def configure_public_vectors(db: Session, run_id: UUID, indices: list[int]) -> N
     allowed = sorted(set(indices))
     if run.public_vector_indices == allowed:
         return
-    if run.status_snapshot is not None:
+    if db.get(RunVersion, run_id) is not None or run.status_snapshot is not None:
         raise ValueError("Test visibility cannot change after execution starts")
     run.public_vector_indices = allowed
     db.flush()
@@ -136,7 +138,29 @@ def get_run(db: Session, user_id: UUID, submission_id: UUID) -> RunPublic:
         .order_by(Run.created_at.desc(), Run.id.desc())
         .limit(1)
     )
-    return public_run(submission_id, run)
+    result = public_run(submission_id, run)
+    if run and result.state == "queued" and run.mode == "hardware":
+        active = Run.status_snapshot["state"].as_string().is_not(None)
+        older = or_(
+            Run.created_at < run.created_at, and_(Run.created_at == run.created_at, Run.id < run.id)
+        )
+        ahead = (
+            or_(active, older)
+            if run.queue_claimed_at
+            else or_(Run.queue_claimed_at.is_not(None), active, older)
+        )
+        result.queue_position = 1 + db.scalar(
+            select(func.count())
+            .select_from(Run)
+            .where(
+                Run.id != run.id,
+                Run.mode == "hardware",
+                Run.withdrawn_at.is_(None),
+                Run.result_snapshot["status"].as_string().is_(None),
+                ahead,
+            )
+        )
+    return result
 
 
 def public_run(submission_id: UUID, run: Run | None) -> RunPublic:
@@ -197,3 +221,15 @@ def public_run(submission_id: UUID, run: Run | None) -> RunPublic:
         if result.status in ERROR_MESSAGES:
             response.error = PublicError(code=result.status, message=ERROR_MESSAGES[result.status])
     return response
+
+
+def get_logs(db: Session, user_id: UUID, submission_id: UUID) -> PublicLogs:
+    status = get_run(db, user_id, submission_id)
+    run = db.get(Run, status.run_id) if status.run_id else None
+    data = (run.public_logs or {}) if run else {}
+    return PublicLogs(
+        run_id=status.run_id,
+        build=data.get("build"),
+        program=data.get("program"),
+        error=status.error,
+    )

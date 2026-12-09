@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.modules.auth.router import get_current_user, require_csrf
 from app.modules.bookings import board, service
-from app.modules.bookings.models import Booking
+from app.modules.bookings.models import Booking, LabPolicy
 from app.modules.bookings.schemas import (
     BoardStatus,
     BookingCreate,
@@ -19,6 +19,8 @@ from app.modules.bookings.schemas import (
     Progress,
     Slot,
 )
+from app.modules.labs.models import AuthoredLab, Lab
+from app.modules.runs.service import utc
 from app.modules.users.models import User, UserRole
 
 
@@ -54,10 +56,35 @@ def cancel(booking_id: UUID, user: Current, db: Db):
     return service.change(db, user.id, booking_id, cancel=True)
 
 
-@router.put("/labs/{lab_id}/policy", response_model=Policy, dependencies=write)
-def configure(lab_id: UUID, data: Policy, user: Current, db: Db):
+def policy_access(db, user, lab_id):
     if user.role != UserRole.teacher:
         raise HTTPException(403, "Teacher role required")
+    authored = db.get(AuthoredLab, lab_id)
+    if authored and authored.owner_id != user.id:
+        raise HTTPException(404, "Laboratory not found")
+    if not authored:
+        lab = db.get(Lab, lab_id)
+        if lab is None or not lab.is_published:
+            raise HTTPException(404, "Laboratory not found")
+
+
+@router.get("/labs/{lab_id}/policy", response_model=Policy)
+def read_policy(lab_id: UUID, user: Current, db: Db):
+    policy_access(db, user, lab_id)
+    rule = db.get(LabPolicy, lab_id)
+    if rule is None:
+        return Policy()
+    return Policy(
+        min_minutes=rule.min_minutes,
+        max_minutes=rule.max_minutes,
+        position=rule.position,
+        deadline=utc(rule.deadline) if rule.deadline else None,
+    )
+
+
+@router.put("/labs/{lab_id}/policy", response_model=Policy, dependencies=write)
+def configure(lab_id: UUID, data: Policy, user: Current, db: Db):
+    policy_access(db, user, lab_id)
     return service.set_policy(db, lab_id, data)
 
 
