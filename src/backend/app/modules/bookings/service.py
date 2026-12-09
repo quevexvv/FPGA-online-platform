@@ -61,9 +61,7 @@ def progress(db: Session, user_id: UUID, now: datetime) -> list[Progress]:
         pos = rule.position if rule else 0
         deadline = utc(rule.deadline) if rule and rule.deadline else None
         reason = None
-        if deadline and now >= deadline:
-            reason = "deadline"
-        elif first_unpassed is not None and pos > first_unpassed:
+        if first_unpassed is not None and pos > first_unpassed:
             reason = "previous_lab"
         result.append(
             Progress(
@@ -136,7 +134,7 @@ def reserve(db, user_id, lab_id, interval: Interval, slot_id=None):
             for gap in free_intervals(db, day, now, lab_id, user_id)
         ):
             raise HTTPException(409, "Slot has changed")
-    if start < now or (rule.deadline and end > rule.deadline):
+    if start < now:
         raise HTTPException(409, "Interval outside available dates")
     if (
         not timedelta(minutes=rule.min_minutes)
@@ -238,13 +236,10 @@ def set_policy(db, lab_id, data: Policy):
 def free_intervals(db, day, now, lab_id=None, user_id=None):
     start = datetime.combine(day, time.min, ZoneInfo("Asia/Tomsk")).astimezone(timezone.utc)
     end = start + timedelta(days=1)
-    deadline = end
     minimum = timedelta(minutes=1)
     if lab_id is not None:
         entry = require_access(db, user_id, lab_id, now)
         minimum = timedelta(minutes=entry.min_minutes)
-        if entry.deadline:
-            deadline = min(end, entry.deadline)
     rows = db.execute(
         select(Booking.starts_at, Booking.ends_at)
         .where(*occupied(now), Booking.starts_at < end, Booking.ends_at > start)
@@ -259,9 +254,8 @@ def free_intervals(db, day, now, lab_id=None, user_id=None):
     for a, b in [*rows, (end, end)]:
         right = min(utc(a), end)
         left = max(cursor, first_minute)
-        latest = min(right, deadline)
-        if latest - left >= minimum:
+        if right - left >= minimum:
             key = uuid5(NAMESPACE_URL, f"fpga/1/{cursor.isoformat()}/{right.isoformat()}")
-            gaps.append(FreeInterval(slot_id=key, starts_at=left, ends_at=latest))
+            gaps.append(FreeInterval(slot_id=key, starts_at=left, ends_at=right))
         cursor = max(cursor, utc(b))
     return gaps
