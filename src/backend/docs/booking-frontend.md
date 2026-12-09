@@ -6,7 +6,7 @@
 
 | Запрос | Ответ и поведение |
 | --- | --- |
-| `GET /bookings/slots?date=2026-11-27&lab_id=<uuid>` | Массив свободных промежутков за календарный день в Томске. В каждом есть slot_id, starts_at, ends_at и available. lab_id необязателен. С ним сервер учитывает дедлайн, порядок и минимальную длительность. |
+| `GET /bookings/slots?date=2026-11-27&lab_id=<uuid>` | Массив свободных промежутков за календарный день в Томске. В каждом есть slot_id, starts_at, ends_at и available. lab_id необязателен. С ним сервер учитывает порядок и минимальную длительность. |
 | `POST /bookings` | Принимает lab_id, starts_at, ends_at и необязательный slot_id. Ответ 201 содержит booking_id, lab_id, starts_at, ends_at, mine и state. |
 | `GET /bookings/me?limit=20&offset=0` | Свои брони, начиная с наиболее поздней даты начала. Возможные состояния — reserved, active, cancelled, no_show, finished. |
 | `DELETE /bookings/{booking_id}` | Отмена собственной брони до начала. Возвращает обновлённую запись. |
@@ -31,8 +31,8 @@ Worker с учётной записью оператора проверяет б
 
 ## История, лабораторные и журналы
 
-- `GET /submissions?limit=20&offset=0` возвращает свои отправки по всем лабораторным от новых к старым. В записи id, lab_id, lab_title, created_at, run_state, result_status, elapsed_seconds и счётчики open_passed/open_total, total_passed/total_tests. Для страниц limit от 1 до 100.
-- `GET /labs` и `GET /labs/{id}` включают deadline, position, status, is_locked и blocked_reason. Статус студента — not_started, in_progress или passed. Причина блокировки — deadline, previous_lab либо null. Для положительных номеров сначала сдаются все опубликованные работы с меньшим номером. Position=0 означает независимую работу. Пройденной считается подтверждённая успешная аппаратная попытка.
+- `GET /submissions?limit=20&offset=0` возвращает свои отправки по всем лабораторным от новых к старым. В записи id, lab_id, lab_title, created_at, run_state, result_status, elapsed_seconds и счётчики open_passed/open_total, total_passed/total_tests. Для страниц limit от 1 до 100. С include_total=true ответ имеет вид `{"items": [...], "total": 47}`. total считает все отправки текущего пользователя, включая страницы за пределами выбранного диапазона.
+- `GET /labs` и `GET /labs/{id}` включают deadline, position, status, is_locked и blocked_reason. Статус студента — not_started, in_progress или passed. Дедлайн отображается как ориентир. После него доступны бронь, отправка и запуск из очереди. Блокировку задаёт предыдущая несданная работа (previous_lab). Для положительных номеров сначала сдаются все опубликованные работы с меньшим номером. Position=0 означает независимую работу. Пройденной считается подтверждённая успешная аппаратная попытка.
 - После `POST /labs/{id}/submissions` используйте `GET /submissions/{id}/run` для статуса. Фоновый worker забирает попытки сам. Диспетчер повторно сверяет границу после подготовки HDL. Ожидающая просроченная попытка получает finished/window_closed. Уже принятая диспетчером завершается штатно.
 - `GET /submissions/{id}/logs` возвращает run_id, build, program и error. До появления журнала его значение null. Во время работы обновляйте вместе с /run, например раз в 3 секунды, после завершения выполните последний запрос. Доступен хвост до 16 КиБ исходного журнала каждого этапа, читаемый как обычный текст. При ошибке error содержит code и message. Сохранённые журналы остаются в БД после удаления файлов стенда. Для старых проверок без сохранённой копии поле может быть null. Для чужой отправки ответ 404.
 
