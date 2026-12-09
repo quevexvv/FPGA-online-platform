@@ -22,7 +22,7 @@ from app.integrations.fpga.delivery import (
 )
 from app.integrations.fpga.logs import read_public_logs
 from app.integrations.fpga.package import LabBindings, prepare_package, read_bindings
-from app.modules.bookings.models import Booking, LabPolicy, RunBooking
+from app.modules.bookings.models import Booking, RunBooking
 from app.modules.bookings.service import now_utc
 from app.modules.runs.models import Run
 from app.modules.runs.service import configure_public_vectors, record_executor_snapshot, utc
@@ -60,10 +60,7 @@ def advance_run(
                 and booking.checked_in_at
                 and not booking.cancelled_at
             ):
-                rule = db.get(LabPolicy, booking.lab_id)
                 cutoff = utc(booking.ends_at)
-                if rule and rule.deadline:
-                    cutoff = min(cutoff, utc(rule.deadline))
                 if utc(booking.starts_at) <= now_utc() < cutoff:
                     cutoff_us = int(cutoff.timestamp() * 1_000_000)
             if cutoff_us is None:
