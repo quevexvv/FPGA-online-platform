@@ -197,24 +197,27 @@ def edit(lab_id: UUID, edit: Edit, user: Teacher, db: Db):
     return draft(db, row)
 
 
-@router.post("/{lab_id}/publish", response_model=Draft, dependencies=write)
-def publish(lab_id: UUID, revision: Revision, user: Teacher, db: Db, request: Request):
-    row = current(db, user, lab_id, revision.draft_id)
+def publish_draft(db, row, root):
     content = draft(db, row).content
     if sum(v.is_public for v in content.vectors) < 3:
         raise HTTPException(422, "At least three public vectors are required")
-    root = request.app.state.settings.published_tests_dir
     if root is None:
         raise HTTPException(503, "Test catalog is not configured")
     try:
         write_vectors(root, row.draft_id, content.vectors)
     except (OSError, ValueError) as exc:
         raise HTTPException(503, "Test catalog unavailable or inconsistent") from exc
-    lab = db.get(Lab, lab_id)
+    lab = db.get(Lab, row.lab_id)
     for name in ("title", "statement", "description", "kind", "template", "interface_description"):
         setattr(lab, name, getattr(content, name))
     lab.is_published = True
     row.active_id = row.draft_id
+
+
+@router.post("/{lab_id}/publish", response_model=Draft, dependencies=write)
+def publish(lab_id: UUID, revision: Revision, user: Teacher, db: Db, request: Request):
+    row = current(db, user, lab_id, revision.draft_id)
+    publish_draft(db, row, request.app.state.settings.published_tests_dir)
     db.commit()
     return draft(db, row)
 
