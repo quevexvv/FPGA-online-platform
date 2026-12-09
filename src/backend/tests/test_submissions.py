@@ -87,7 +87,7 @@ def test_submit_list_and_detail_preserve_exact_code_and_owner(client, headers):
     assert listing.headers["cache-control"] == "no-store"
     detail = client.get(response.headers["location"])
     assert detail.status_code == 200
-    assert detail.json() == {**data, "source_code": SOURCE}
+    assert detail.json() == {**data, "source_code": SOURCE, "language": "verilog"}
     assert detail.headers["cache-control"] == "no-store"
 
 
@@ -294,7 +294,6 @@ def test_history_filters_lab_and_has_stable_pagination(client, headers):
     assert client.get("/submissions?include_total=true").json() == {"items": [], "total": 0}
     own = submit(client, second_headers).json()
     assert [row["id"] for row in client.get("/submissions").json()] == [own["id"]]
-
 
 
 @pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "limit=abc"])
