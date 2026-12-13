@@ -182,13 +182,31 @@ done
 [[ -x $project/build/fpga-stage && -x $project/build/fpga-uart ]] ||
     finish_run internal_error validating stage_missing 'Build the host tools with make all'
 
-plan=$(jq -r '.[] | [.reset_before, .din, .steps] | @tsv' "$vectors")
+# Visibility lives in the backend. Only sample an operator-approved version
+# whose leading vectors exactly match the three public course examples.
+trace_count=0
+if safe_file "$run/input/manifest.json" &&
+    jq -e --slurpfile manifest "$run/input/manifest.json" --slurpfile vectors "$vectors" \
+    --slurpfile public "$project/examples/lab2/lab2_running_led.json" '
+    $manifest[0] as $job |
+    $job.kind == "sequential" and ($job.test_set | startswith("lab-")) and
+    (.lab2_sample_sets | type == "array" and index($job.test_set) != null) and
+    $vectors[0][:3] == ($public[0] | map(del(.description)))
+' "$config" >/dev/null; then
+    trace_count=3
+fi
+plan=$(jq -r '.[] | [.vector_index, .reset_before, .din, .steps] | @tsv' "$vectors")
 commands=$work/uart-commands
 (
     set -o noclobber
-    while IFS=$'\t' read -r reset din steps; do
+    while IFS=$'\t' read -r index reset din steps; do
         if [[ $reset == true ]]; then printf '%s\n' reset; fi
-        printf 'input 0%s\nstep %04x\nread\n' "${din#0x}" "$steps"
+        printf 'input 0%s\n' "${din#0x}"
+        if (( index < trace_count )); then
+            printf 'trace %04x\n' "$steps"
+        else
+            printf 'step %04x\nread\n' "$steps"
+        fi
     done <<< "$plan" > "$commands"
 ) || finish_run internal_error validating test_plan_failed 'Cannot prepare UART commands'
 
@@ -298,15 +316,28 @@ case "$stage_result" in
     *) finish_run internal_error programming stage_failed 'Could not run the UART readiness check' ;;
 esac
 publish_stage testing
+testing_started=${EPOCHREALTIME//[!0-9]/}
 replies=$work/uart-replies
+sample_args=()
+if (( trace_count )); then
+    sample_args=("$output/samples" "$id" "$vectors")
+fi
 run_stage "$test_timeout" logs/test.log bash "$project/scripts/uart-job.sh" \
-    "$project/build/fpga-uart" "$uart_device" "$uart_timeout" vectors "$commands" "$replies"
+    "$project/build/fpga-uart" "$uart_device" "$uart_timeout" vectors "$commands" "$replies" "${sample_args[@]}"
 report=$work/observations.json
 if ! safe_file "$replies"; then replies=/dev/null; fi
 jq -cn --slurpfile vectors "$vectors" --rawfile replies "$replies" \
     -f "$project/scripts/observations.jq" > "$report" ||
     finish_run internal_error testing observation_read_failed 'Cannot read UART observations'
 compare_observations "$report"
+if (( trace_count )); then
+    testing_us=$(( ${EPOCHREALTIME//[!0-9]/} - testing_started ))
+    # Keep whole-stage timing separate from samples of the public prefix.
+    # shellcheck disable=SC2016
+    write_run_json "$output/testing.json" --arg id "$id" --argjson us "$testing_us" \
+        '{run_id:$id, testing_us:(if $us < 0 then null else $us end)}' ||
+        printf 'Cannot record testing duration\n' >&2
+fi
 case "$stage_result" in
     0) jq -e '.complete' "$report" >/dev/null ||
            finish_run board_error testing incomplete_observations 'UART did not return all observations' ;;

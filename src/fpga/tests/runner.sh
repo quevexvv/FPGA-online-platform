@@ -174,11 +174,12 @@ PROGRAMMER
 chmod +x -- "$programmer"
 
 config() {
-    jq -cn --arg executable "$tool" --arg programmer "$programmer" \
+    jq -cn --arg executable "$tool" --arg programmer "$programmer" --arg samples "${4:-}" \
         --argjson timeout "$1" --arg port "${2:-/dev/null}" --argjson log_limit "${3:-2048}" '
         {quartus_sh:$executable,quartus_pgm:$programmer,jtag_cable:"USB-Blaster [test]",
          jtag_device_index:1,uart_device:$port,build_timeout_ms:$timeout,program_timeout_ms:2000,
          uart_ready_timeout_ms:300,uart_timeout_ms:100,test_timeout_ms:2000,max_log_bytes:$log_limit}
+        + (if $samples == "" then {} else {lab2_sample_sets:[$samples]} end)
     ' > "$FPGA_RUN_CONFIG"
 }
 prepare_build() {
@@ -401,7 +402,7 @@ run_with_peer() {
         sleep .01
     done
     [[ -s $ready ]]
-    config 2000 "$(<"$ready")"
+    config 2000 "$(<"$ready")" 2048 "${2:-}"
     run "$id" hardware
     kill -TERM "$peer"
     wait "$peer" || peer_code=$?
@@ -513,9 +514,93 @@ FRAMES
     bin/fpga-dispatch submit --run-id "$id" --mode hardware |
         jq -e '.disposition == "existing"' >/dev/null
     printf '%s\n' ok > "$runs/$id/work/quartus/scenario"
-    run_with_peer "$root/frames"
+    # Even an allowlisted version must match the public Lab 2 vectors.
+    run_with_peer "$root/frames" "lab-$id"
+    [[ ! -e $runs/$id/output/samples ]]
     check_result "$id" passed
     jq -e '.hardware_verified and .summary == {planned:4,executed:4,passed:4,failed:0}' \
         "$runs/$id/output/result.json" >/dev/null
 done
 echo 'PASS: published sets execute with a pinned snapshot and fixture stages'
+
+for scenario in passed mismatch partial blocked disabled; do
+    case "$scenario" in
+        passed) suffix=41 ;;
+        mismatch) suffix=42 ;;
+        partial) suffix=43 ;;
+        blocked) suffix=44 ;;
+        disabled) suffix=45 ;;
+    esac
+    id=aaaaaaaa-bbbb-cccc-dddd-0000000000$suffix
+    output=$runs/$id/output
+    version=lab-$id
+    jq 'map(del(.description)) + [
+        {vector_index:3, reset_before:false, din:"0x321", steps:15,
+         expected_dout:"0x321ab", mask:"0x3ffff"}]' \
+        examples/lab2/lab2_running_led.json > "$PUBLISHED_TESTS_DIR/$version.json"
+    register "$id" sequential "$version"
+    echo ok > "$runs/$id/work/quartus/scenario"
+    cat > "$root/frames" <<'FRAMES'
+1Q0000 1D00000
+1S0000 1K00000
+1Q0000 1D00000
+1R0000 1K00000
+1I0000 1K00000
+1S0000 1K00000
+1Q0000 1D00001
+1I0000 1K00000
+1S0001 1K00000
+1Q0000 1D00002
+1S0001 1K00000
+1Q0000 1D00004
+1S0001 1K00000
+1Q0000 1D00008
+1I0001 1K00000
+1S0001 1K00000
+1Q0000 1D00004
+1I0321 1K00000
+1S000f 1K00000
+1Q0000 1D321ab
+FRAMES
+    case "$scenario" in
+        mismatch) sed -i 's/1D.....$/1D00000/' "$root/frames" ;;
+        partial) sed -i '12s/1D00004/-/;13,$d' "$root/frames" ;;
+        blocked) ln -s "$root" "$output/samples" ;;
+        disabled)
+            version=lab-$first
+            sed -i '9,12d;13s/1S0001/1S0003/' "$root/frames" ;;
+    esac
+    run_with_peer "$root/frames" "$version"
+    if [[ $scenario != disabled ]]; then
+        jq -e --arg id "$id" '.run_id == $id and .testing_us > 0' "$output/testing.json" >/dev/null
+    fi
+    if grep -q '321ab' "$output/logs/test.log"; then exit 1; fi
+    case "$scenario" in
+        blocked)
+            check_result "$id" passed
+            [[ ! -e $root/1.json ]]
+            grep -q 'Sample directory unavailable' "$output/logs/test.log"
+            continue ;;
+        disabled)
+            check_result "$id" passed
+            [[ ! -e $output/samples ]]
+            continue ;;
+        partial)
+            check_result "$id" board_error
+            jq -e '.summary.executed == 1 and (.hardware_verified | not)' "$output/result.json" >/dev/null
+            jq -se 'map(.dout) == ["0x00001","0x00002"]' "$output"/samples/*.json >/dev/null
+            continue ;;
+    esac
+    check_result "$id" "$scenario"
+    jq -e '.summary.executed == 4 and (.observations | length == 4)' "$output/result.json" >/dev/null
+    jq -se --arg id "$id" --arg scenario "$scenario" '
+        all(.[]; .run_id == $id and .elapsed_us >= 0) and
+        (map(.elapsed_us) == (map(.elapsed_us) | sort)) and
+        map(.seq) == [1,2,3,4,5] and map(.step) == [0,1,2,3,1] and
+        map(.vector_index) == [0,1,1,1,2] and
+        map(.din) == ["0x000","0x000","0x000","0x000","0x001"] and
+        (if $scenario == "passed" then
+            map(.dout) == ["0x00001","0x00002","0x00004","0x00008","0x00004"]
+         else all(.[]; .dout == "0x00000") end)' "$output"/samples/*.json >/dev/null
+done
+echo 'PASS: public Lab 2 steps, hidden tail, partial UART, unavailable samples and version gate'
