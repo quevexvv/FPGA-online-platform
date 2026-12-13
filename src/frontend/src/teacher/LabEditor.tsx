@@ -1,3 +1,5 @@
+import { PolicyPanel } from './LabPolicy';
+import { PublishPanel } from './PublishPanel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
@@ -201,6 +203,16 @@ function Editor({ initial, reload }: { initial?: TeacherDraft; reload?: () => vo
           </MessageBar>
         )}
       </div>
+      {draft && reload && (
+        <PublishPanel
+          key={draft.draft_id}
+          draft={draft}
+          onBusy={setBusy}
+          onChange={setDraft}
+          disabled={busy || dirty || conflict}
+          reload={reload}
+        />
+      )}
       <section className={s.card}>
         <h1 className={s.title}>{draft ? 'Редактирование лабораторной' : 'Новая лабораторная'}</h1>
         <div className={s.grid}>
@@ -297,6 +309,7 @@ function Editor({ initial, reload }: { initial?: TeacherDraft; reload?: () => vo
           onChange={(vectors) => patch({ vectors })}
         />
       </section>
+      {draft && <PolicyPanel labId={draft.lab_id} />}
     </div>
   );
 }
