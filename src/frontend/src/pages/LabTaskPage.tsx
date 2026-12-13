@@ -1,3 +1,4 @@
+import { LabExamples } from '@/components/labs/OpenExamples';
 import React from 'react';
 import { Button, makeStyles, Spinner, tokens } from '@fluentui/react-components';
 import { Code20Regular } from '@fluentui/react-icons';
@@ -147,6 +148,7 @@ export const LabTaskPage: React.FC = () => {
 
             <h2 className={styles.sectionTitle}>Интерфейс модуля</h2>
             <p className={styles.text}>{lab.interface_description}</p>
+            <LabExamples key={lab.id} examples={lab.open_examples} />
 
             {/* Решение пишется в рабочем пространстве: там редактор, отправка и ход проверки */}
             {lab.is_locked ? (

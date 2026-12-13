@@ -31,7 +31,14 @@ export function describeResult(run: RunStatus | null): ResultText {
     return { tone: 'info', title: 'Проверка не запускалась', description: '' };
   }
   if (run.state === 'queued') {
-    return { tone: 'pending', title: 'Решение в очереди', description: inProgress };
+    return {
+      tone: 'pending',
+      title:
+        run.queue_position === null
+          ? 'Решение в очереди'
+          : 'Место в очереди — ' + run.queue_position,
+      description: inProgress,
+    };
   }
   if (run.state === 'running') {
     const stage = run.stage ? stageLabels[run.stage] : 'Проверка';

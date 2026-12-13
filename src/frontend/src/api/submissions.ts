@@ -52,6 +52,8 @@ export async function getSubmissionRun(submissionId: string): Promise<RunStatus>
   const run = await apiRequest<RunStatus>(`/submissions/${encodeURIComponent(submissionId)}/run`);
   if (
     run?.submission_id !== submissionId ||
+    (run.queue_position != null &&
+      (!Number.isSafeInteger(run.queue_position) || run.queue_position < 1)) ||
     !['not_started', 'queued', 'running', 'finished'].includes(run.state) ||
     !(run.run_id === null || typeof run.run_id === 'string') ||
     !(
@@ -95,7 +97,7 @@ export async function getSubmissionRun(submissionId: string): Promise<RunStatus>
     )
   )
     throw new ApiConnectionError('invalid-response');
-  return run;
+  return { ...run, queue_position: run.state === 'queued' ? (run.queue_position ?? null) : null };
 }
 
 // Сервер отдаёт публичные текстовые журналы, null — журнал ещё не появился
@@ -178,4 +180,10 @@ export async function getHistoryPage(limit: number, offset: number): Promise<His
   )
     throw new ApiConnectionError('invalid-response');
   return page;
+}
+
+export function getSubmissionSource(submissionId: string): Promise<Blob> {
+  return apiRequest<Blob>('/submissions/' + encodeURIComponent(submissionId) + '/source', {
+    responseType: 'source',
+  });
 }

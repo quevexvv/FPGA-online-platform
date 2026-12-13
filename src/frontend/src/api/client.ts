@@ -78,6 +78,7 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   withCsrf?: boolean;
+  responseType?: 'json' | 'source';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -180,6 +181,16 @@ async function sendRequest<T>(
 
     if (!response.ok) {
       throw await readApiError(response, controller.signal);
+    }
+
+    // Исходник приходит как файл. Не сохраняем HTML страницы ошибки с HTTP 200.
+    if (options.responseType === 'source') {
+      const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+      if (response.status !== 200 || type !== 'text/plain')
+        throw new ApiConnectionError('invalid-response');
+      const file = await response.blob();
+      if (!file.size) throw new ApiConnectionError('invalid-response');
+      return file as T;
     }
 
     // 204 No Content: сервер ничего не вернул

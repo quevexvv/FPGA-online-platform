@@ -14,6 +14,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import { useRunStatus } from '@/hooks/useRunStatus';
 import { useRunLogs } from '@/hooks/useRunLogs';
 import { useSubmission } from '@/hooks/useSubmission';
+import { SourceDownload } from '@/components/report/SourceDownload';
 import { CodeEditor } from '@/components/workspace/CodeEditor';
 import { OpenTestsTable } from '@/components/report/OpenTestsTable';
 import { ReportBoard } from '@/components/report/ReportBoard';
@@ -103,6 +104,7 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground2,
   },
   codeCard: {
+    flexShrink: 0,
     height: '560px',
     padding: 0,
     overflow: 'hidden',
@@ -260,6 +262,7 @@ export const ReportPage: React.FC = () => {
 
       {tab === 'code' && (
         <section className={mergeClasses(styles.card, styles.codeCard)} aria-label="Код попытки">
+          <SourceDownload submission={submission} />
           <CodeEditor
             initialValue={submission.source_code}
             ariaLabel="Код отправленного решения, только чтение"
