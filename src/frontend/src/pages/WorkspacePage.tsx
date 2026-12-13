@@ -72,6 +72,8 @@ const useStyles = makeStyles({
   },
   // Кнопки тестов и подпись под платой, по центру, как и сама плата
   boardFooter: {
+    maxHeight: '36%',
+    overflowY: 'auto',
     flexShrink: 0,
     display: 'flex',
     flexWrap: 'wrap',
@@ -86,6 +88,7 @@ const useStyles = makeStyles({
   },
   checkCard: {
     padding: '16px 20px',
+    '@media (max-width: 820px)': { padding: '12px 8px' },
     gap: '8px',
   },
   // При недостатке места шкала переносится под кнопку

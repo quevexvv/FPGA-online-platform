@@ -2,14 +2,44 @@ import { Booking, BookingCreate, BookingLab, BookingSlot, OwnBooking } from '@/t
 import { apiRequest, ApiConnectionError, getApiSessionVersion } from './client';
 
 // Лабораторные с правилами бронирования и доступностью для текущего пользователя
-export function getBookingLabs(): Promise<BookingLab[]> {
-  return apiRequest<BookingLab[]>('/me/labs');
+export async function getBookingLabs(): Promise<BookingLab[]> {
+  const labs = await apiRequest<BookingLab[]>('/me/labs');
+  if (
+    !Array.isArray(labs) ||
+    !labs.every(
+      (lab) =>
+        typeof lab?.lab_id === 'string' &&
+        !!lab.lab_id &&
+        typeof lab.title === 'string' &&
+        [null, 'deadline', 'previous_lab'].includes(lab.blocked_reason) &&
+        Number.isInteger(lab.min_minutes) &&
+        lab.min_minutes > 0 &&
+        Number.isInteger(lab.max_minutes) &&
+        lab.max_minutes >= lab.min_minutes,
+    )
+  )
+    throw new ApiConnectionError('invalid-response');
+  return labs;
 }
 
 // Свободные интервалы за календарный день по Томску с учётом правил работы
-export function getBookingSlots(date: string, labId: string): Promise<BookingSlot[]> {
+export async function getBookingSlots(date: string, labId: string): Promise<BookingSlot[]> {
   const params = new URLSearchParams({ date, lab_id: labId });
-  return apiRequest<BookingSlot[]>(`/bookings/slots?${params}`);
+  const slots = await apiRequest<BookingSlot[]>(`/bookings/slots?${params}`);
+  if (
+    !Array.isArray(slots) ||
+    !slots.every(
+      (slot) =>
+        typeof slot?.slot_id === 'string' &&
+        !!slot.slot_id &&
+        slot.available === true &&
+        typeof slot.starts_at === 'string' &&
+        typeof slot.ends_at === 'string' &&
+        Date.parse(slot.ends_at) > Date.parse(slot.starts_at),
+    )
+  )
+    throw new ApiConnectionError('invalid-response');
+  return slots;
 }
 
 // Создаём бронь в выбранном свободном интервале.

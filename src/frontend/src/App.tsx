@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { FluentProvider, makeStyles, Spinner, tokens } from '@fluentui/react-components';
-import { Navigate, Route, Routes } from 'react-router';
+import { Button, FluentProvider, makeStyles, Spinner, tokens } from '@fluentui/react-components';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { customLightTheme, customDarkTheme } from '@/theme/themes';
 import { AuthPage } from '@/pages/AuthPage';
 import { RegistrationPage } from '@/pages/RegistrationPage';
@@ -68,7 +68,27 @@ const useStyles = makeStyles({
   },
 });
 
+class PageBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <section role="alert" style={{ padding: 24 }}>
+        <h2>Не удалось открыть страницу</h2>
+        <p>Проверьте соединение и попробуйте загрузить страницу ещё раз.</p>
+        <Button appearance="primary" onClick={() => window.location.reload()}>
+          Перезагрузить страницу
+        </Button>
+      </section>
+    );
+  }
+}
+
 export const App: React.FC = () => {
+  const { pathname } = useLocation();
   const styles = useStyles();
   const [isDarkMode, setIsDarkMode] = useState(readTheme);
   const { user, isLoading, startupError, retrySession } = useAuth();
@@ -139,20 +159,22 @@ export const App: React.FC = () => {
           <main style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
             {/* Какую страницу показать, решает адрес в браузере.
                 Пока загружается файл страницы, Suspense показывает индикатор */}
-            <Suspense fallback={<Spinner className={styles.pageSpinner} label="Загрузка..." />}>
-              <Routes>
-                <Route path="/" element={<Navigate to="/labs" replace />} />
-                <Route path="/labs" element={<LabsPage />} />
-                <Route path="/labs/:labId" element={<LabTaskPage />} />
-                <Route path="/workspace" element={<WorkspacePage />} />
-                <Route path="/workspace/:labId" element={<WorkspacePage />} />
-                <Route path="/booking" element={<BookingPage />} />
-                <Route path="/history" element={<HistoryPage />} />
-                <Route path="/history/:submissionId" element={<ReportPage />} />
-                {/* Любой неизвестный адрес ведёт к списку лабораторных */}
-                <Route path="*" element={<Navigate to="/labs" replace />} />
-              </Routes>
-            </Suspense>
+            <PageBoundary key={pathname}>
+              <Suspense fallback={<Spinner className={styles.pageSpinner} label="Загрузка..." />}>
+                <Routes>
+                  <Route path="/" element={<Navigate to="/labs" replace />} />
+                  <Route path="/labs" element={<LabsPage />} />
+                  <Route path="/labs/:labId" element={<LabTaskPage />} />
+                  <Route path="/workspace" element={<WorkspacePage />} />
+                  <Route path="/workspace/:labId" element={<WorkspacePage />} />
+                  <Route path="/booking" element={<BookingPage />} />
+                  <Route path="/history" element={<HistoryPage />} />
+                  <Route path="/history/:submissionId" element={<ReportPage />} />
+                  {/* Любой неизвестный адрес ведёт к списку лабораторных */}
+                  <Route path="*" element={<Navigate to="/labs" replace />} />
+                </Routes>
+              </Suspense>
+            </PageBoundary>
           </main>
         </div>
       )}

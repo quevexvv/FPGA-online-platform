@@ -95,7 +95,7 @@ export const HistoryPage: React.FC = () => {
           <thead>
             <tr>
               <th className={styles.headCell}>Дата и время</th>
-              <th className={styles.headCell}>Лабораторная: файл</th>
+              <th className={styles.headCell}>Лабораторная работа</th>
               <th className={styles.headCell}>Статус проверки</th>
               <th className={styles.headCell}>Время проверки</th>
               <th className={styles.headCell}>Действия</th>
