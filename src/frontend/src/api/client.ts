@@ -75,9 +75,11 @@ function notifySessionExpired(requestVersion: number) {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   withCsrf?: boolean;
+  responseType?: 'json' | 'source';
+  timeoutMs?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -167,7 +169,10 @@ async function sendRequest<T>(
 
   const controller = new AbortController();
 
-  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = window.setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
 
   try {
     const response = await fetch(`${API_BASE}${path}`, {
@@ -180,6 +185,16 @@ async function sendRequest<T>(
 
     if (!response.ok) {
       throw await readApiError(response, controller.signal);
+    }
+
+    // Исходник приходит как файл. Не сохраняем HTML страницы ошибки с HTTP 200.
+    if (options.responseType === 'source') {
+      const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+      if (response.status !== 200 || type !== 'text/plain')
+        throw new ApiConnectionError('invalid-response');
+      const file = await response.blob();
+      if (!file.size) throw new ApiConnectionError('invalid-response');
+      return file as T;
     }
 
     // 204 No Content: сервер ничего не вернул

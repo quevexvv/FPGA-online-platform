@@ -16,6 +16,7 @@ import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages'
 import { useAuth } from '@/auth/AuthContext';
 import { submitSolution } from '@/api/submissions';
 import { useCodeDraft } from '@/hooks/useCodeDraft';
+import { ExpectedBoard, OpenExamples } from '@/components/labs/OpenExamples';
 import { useLab } from '@/hooks/useLab';
 import { labLockReason } from '@/components/labs/labLockReason';
 import { useLatestSubmission } from '@/hooks/useLatestSubmission';
@@ -245,7 +246,7 @@ function formatTime(isoDate: string): string {
 function testCaption(test: RunTest): string {
   const mismatches = mismatchedLeds(boardStateFromTest(test));
   const result =
-    mismatches.length > 0 ? `не совпали ${mismatches.join(', ')}` : 'все светодиоды как ожидалось';
+    mismatches.length > 0 ? `не совпали ${mismatches.join(', ')}` : 'проверяемые выходы совпали';
   return `din = ${test.din}, ${result}`;
 }
 
@@ -260,6 +261,8 @@ interface WorkspaceContentProps {
 const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSubmission }) => {
   const styles = useStyles();
   const [tab, setTab] = useState<EditorTab>('code');
+  const [exampleIndex, setExampleIndex] = useState(0);
+  const selection = { examples: lab.open_examples, index: exampleIndex, onSelect: setExampleIndex };
   const draftKey = `workspace:draft:${userId}:${lab.id}`;
   const uncertainKey = `workspace:uncertain:${userId}:${lab.id}`;
 
@@ -469,6 +472,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
             <p className={styles.text}>{lab.statement}</p>
             <h2 className={styles.sectionTitle}>Интерфейс модуля</h2>
             <p className={styles.text}>{lab.interface_description}</p>
+            <OpenExamples {...selection} />
           </div>
         )}
       </section>
@@ -476,9 +480,21 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
       {/* Правая колонка: плата и проверка */}
       <div className={styles.rightColumn}>
         <section className={mergeClasses(styles.card, styles.boardCard)} aria-label="Плата">
-          <FpgaBoard className={styles.board} state={test ? boardStateFromTest(test) : null} />
+          {tab === 'task' && lab.open_examples.length > 0 ? (
+            <ExpectedBoard className={styles.board} {...selection} />
+          ) : (
+            <FpgaBoard
+              className={styles.board}
+              state={tab === 'code' && test ? boardStateFromTest(test) : null}
+            />
+          )}
+          {tab === 'task' && !lab.open_examples.length && (
+            <div className={styles.boardFooter}>
+              <p className={styles.boardCaption}>У задания нет открытых примеров</p>
+            </div>
+          )}
           {/* Кнопки тестов появляются только после проверки, если есть открытые тесты */}
-          {finishedRunId && test && (
+          {tab === 'code' && finishedRunId && test && (
             <div className={styles.boardFooter}>
               <TestPicker
                 tests={tests}

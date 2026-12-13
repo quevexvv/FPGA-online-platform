@@ -124,3 +124,14 @@ export function getBookingSuggestions(
   }
   return suggestions;
 }
+
+// Календарная дата хранится как полночь UTC. Смещение для границы суток
+// вычисляем через Asia/Tomsk независимо от часового пояса компьютера.
+export function tomskDayWindow(dateKey: string) {
+  const day = Date.parse(dateKey + 'T00:00:00Z');
+  function midnight(timestamp: number) {
+    const [hour, minute] = formatBookingTime(timestamp).split(':').map(Number);
+    return new Date(timestamp - (hour * 60 + minute) * MINUTE_MS).toISOString();
+  }
+  return { starts_at: midnight(day), ends_at: midnight(day + 24 * 60 * MINUTE_MS) };
+}

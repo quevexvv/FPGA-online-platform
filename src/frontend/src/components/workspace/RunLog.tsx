@@ -48,7 +48,13 @@ function buildLines(
   } else if (run.state === 'not_started') {
     lines.push({ kind: 'status', text: 'Проверка этого решения не запускалась' });
   } else if (run.state === 'queued') {
-    lines.push({ kind: 'status', text: 'В очереди на проверку' });
+    lines.push({
+      kind: 'status',
+      text:
+        run.queue_position === null
+          ? 'В очереди на проверку'
+          : 'Место в очереди — ' + run.queue_position,
+    });
   } else {
     // Пройденные шаги
     const states = getStepStates(run);

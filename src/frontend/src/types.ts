@@ -18,8 +18,25 @@ export interface LabSummary {
   position: number; // порядок прохождения задаёт сервер
 }
 
+export interface Assignment {
+  group_id: string;
+  lab_id: string;
+  title: string;
+  deadline: string | null;
+}
+
+export interface OpenExample {
+  vector_index: number;
+  reset_before: boolean;
+  din: string;
+  steps: number;
+  expected_dout: string;
+  mask: string;
+}
+
 // Полная карточка (GET /labs/{id})
 export interface LabDetail extends LabSummary {
+  open_examples: OpenExample[];
   statement: string;
   template: string;
   interface_description: string;
@@ -105,6 +122,7 @@ export interface RunStatus {
   submission_id: string;
   run_id: string | null; // null — проверку ещё не запускали
   state: RunState;
+  queue_position: number | null;
   stage: RunStage | null;
   mode: 'hardware' | 'mock' | null;
   result_status: RunResult | null; // null, пока проверка не закончилась

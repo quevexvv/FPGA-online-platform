@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Field, makeStyles, Select, Spinner, tokens } from '@fluentui/react-components';
+import { BoardSchedule } from '@/components/booking/BoardSchedule';
 import { BookingDialog } from '@/components/booking/BookingDialog';
 import { SessionCard } from '@/components/booking/SessionCard';
 import { MyBookingCard } from '@/components/booking/MyBookingCard';
@@ -320,6 +321,9 @@ export const BookingPage: React.FC = () => {
             <p className={styles.notice}>Сейчас нет лабораторных, доступных для бронирования.</p>
           )}
         </>
+      )}
+      {now !== null && (
+        <BoardSchedule today={toDateKey(getTomskToday(now))} bookingId={own.booking?.booking_id} />
       )}
     </div>
   );

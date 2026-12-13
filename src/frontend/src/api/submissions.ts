@@ -50,8 +50,14 @@ export async function submitSolution(
 // Последняя попытка проверки отправленного решения. Только чтение, поэтому без CSRF
 export async function getSubmissionRun(submissionId: string): Promise<RunStatus> {
   const run = await apiRequest<RunStatus>(`/submissions/${encodeURIComponent(submissionId)}/run`);
+  return requireRun(run, submissionId);
+}
+
+export function requireRun(run: RunStatus, submissionId: string): RunStatus {
   if (
     run?.submission_id !== submissionId ||
+    (run.queue_position != null &&
+      (!Number.isSafeInteger(run.queue_position) || run.queue_position < 1)) ||
     !['not_started', 'queued', 'running', 'finished'].includes(run.state) ||
     !(run.run_id === null || typeof run.run_id === 'string') ||
     !(
@@ -95,13 +101,17 @@ export async function getSubmissionRun(submissionId: string): Promise<RunStatus>
     )
   )
     throw new ApiConnectionError('invalid-response');
-  return run;
+  return { ...run, queue_position: run.state === 'queued' ? (run.queue_position ?? null) : null };
 }
 
 // Сервер отдаёт публичные текстовые журналы, null — журнал ещё не появился
 // или не сохранился для старой проверки.
 export async function getSubmissionLogs(submissionId: string): Promise<RunLogs> {
   const logs = await apiRequest<RunLogs>(`/submissions/${encodeURIComponent(submissionId)}/logs`);
+  return requireLogs(logs);
+}
+
+export function requireLogs(logs: RunLogs): RunLogs {
   if (
     !logs ||
     !(logs.run_id === null || typeof logs.run_id === 'string') ||
@@ -158,6 +168,10 @@ export async function getHistoryPage(limit: number, offset: number): Promise<His
     offset: String(offset),
   });
   const page = await apiRequest<HistoryPageData>('/submissions?' + params);
+  return requireHistoryPage(page, limit);
+}
+
+export function requireHistoryPage(page: HistoryPageData, limit: number): HistoryPageData {
   if (
     !Number.isSafeInteger(page?.total) ||
     page.total < 0 ||
@@ -178,4 +192,10 @@ export async function getHistoryPage(limit: number, offset: number): Promise<His
   )
     throw new ApiConnectionError('invalid-response');
   return page;
+}
+
+export function getSubmissionSource(submissionId: string): Promise<Blob> {
+  return apiRequest<Blob>('/submissions/' + encodeURIComponent(submissionId) + '/source', {
+    responseType: 'source',
+  });
 }

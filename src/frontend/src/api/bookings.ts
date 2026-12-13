@@ -1,4 +1,5 @@
 import { Booking, BookingCreate, BookingLab, BookingSlot, OwnBooking } from '@/types';
+import { isBooking } from './board';
 import { apiRequest, ApiConnectionError, getApiSessionVersion } from './client';
 
 // Лабораторные с правилами бронирования и доступностью для текущего пользователя
@@ -122,5 +123,40 @@ export async function checkInBooking(bookingId: string): Promise<OwnBooking> {
   if (booking.booking_id !== bookingId || booking.state !== 'active') {
     throw new ApiConnectionError('invalid-response');
   }
+  return booking;
+}
+
+type BookingInterval = Pick<Booking, 'starts_at' | 'ends_at'>;
+
+// Расписание только для просмотра. Для выбора брони используем /bookings/slots.
+export async function getSchedule(window: BookingInterval): Promise<Booking[]> {
+  const params = new URLSearchParams({ starts_at: window.starts_at, ends_at: window.ends_at });
+  const rows = await apiRequest<Booking[]>('/bookings?' + params);
+  if (!Array.isArray(rows) || !rows.every(isBooking))
+    throw new ApiConnectionError('invalid-response');
+  return rows;
+}
+
+// Отдельный вариант API для брони по точному времени без slot_id.
+// Не вызываем автоматически после сбоя POST /bookings, чтобы не создать дубль.
+export async function reserveLabInterval(
+  labId: string,
+  interval: BookingInterval,
+): Promise<OwnBooking> {
+  const { starts_at, ends_at } = interval;
+  const booking = requireOwnBooking(
+    await apiRequest<Booking>('/labs/' + encodeURIComponent(labId) + '/bookings', {
+      method: 'POST',
+      withCsrf: true,
+      body: { starts_at, ends_at },
+    }),
+  );
+  if (
+    booking.lab_id !== labId ||
+    Date.parse(booking.starts_at) !== Date.parse(starts_at) ||
+    Date.parse(booking.ends_at) !== Date.parse(ends_at) ||
+    !isCurrentBooking(booking)
+  )
+    throw new ApiConnectionError('invalid-response');
   return booking;
 }
