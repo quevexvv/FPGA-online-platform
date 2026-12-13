@@ -2,6 +2,9 @@
 module fpga_wrapper #(parameter integer CLKS_PER_BIT = 434, HALF_PERIOD = 25) (
     input wire clk, rx,
     output wire tx,
+`ifdef C5G_LIGHT_SHOW
+    output wire [6:0] hex0, hex1, hex2, hex3,
+`endif
     output wire [17:0] led
 );
 reg [3:0] startup = 0;
@@ -21,5 +24,12 @@ dut_control #(.HALF_PERIOD(HALF_PERIOD)) control (
     .done(done), .snapshot(snapshot));
 student_top student (.clk(dut_clk), .reset(dut_reset), .din(din), .dout(dout));
 // C5G LEDR0..9 then LEDG0..7; all verified active high.
+`ifdef C5G_LIGHT_SHOW
+light_show show (
+    .clk(clk), .reset(reset), .restart(done && command == "R"),
+    .capture(done && command == "Q"), .snapshot(snapshot), .led(led),
+    .hex0(hex0), .hex1(hex1), .hex2(hex2), .hex3(hex3));
+`else
 assign led = dout;
+`endif
 endmodule

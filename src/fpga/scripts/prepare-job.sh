@@ -86,6 +86,11 @@ if [[ $published == true ]]; then
 fi
 
 wrapper=(fpga_wrapper dut_control clock_burst uart_service uart_commands uart_rx uart_tx)
+defines=()
+if [[ $test_set == light-show-v1 ]]; then
+    wrapper+=(light_show)
+    defines+=(-DC5G_LIGHT_SHOW)
+fi
 wrapper_files=()
 for module in "${wrapper[@]}"; do
     wrapper_files+=("$project/hdl/$module.v")
@@ -101,7 +106,7 @@ compile_status=0
 (
     ulimit -f 16384
     exec env -i PATH="$PATH" LC_ALL=C timeout -k 2s 10s "$compiler" \
-        "$standard" -DSYNTHESIS -t vvp -o "$netlist" -s fpga_wrapper \
+        "$standard" -DSYNTHESIS "${defines[@]}" -t vvp -o "$netlist" -s fpga_wrapper \
         "${wrapper_files[@]}" "${source_files[@]}" >/dev/null 2>&1
 ) || compile_status=$?
 case "$compile_status" in
@@ -139,12 +144,21 @@ fi
 mkdir -- "$work/hdl" "$work/quartus"
 cp -- "${wrapper_files[@]}" "$work/hdl/"
 cp -- "$project/quartus/wrapper_base.qsf" "$project/quartus/wrapper.sdc" "$work/quartus/"
+if [[ $test_set == light-show-v1 ]]; then
+    cp -- "$project/quartus/c5g-hex.qsf" "$work/quartus/"
+    # Like the LEDs, these visual outputs have no external sampling clock.
+    echo 'set_false_path -to [get_ports {hex0[*] hex1[*] hex2[*] hex3[*]}]' >> "$work/quartus/wrapper.sdc"
+fi
 if [[ $published == false ]]; then
     cp -- "$vectors" "$work/test-set.json"
 fi
 printf '%s\n' 'QUARTUS_VERSION = "23.1"' 'PROJECT_REVISION = "job"' > "$work/quartus/job.qpf"
 {
     printf '%s\n' 'source wrapper_base.qsf' 'set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files'
+    if [[ $test_set == light-show-v1 ]]; then
+        printf '%s\n' 'source c5g-hex.qsf' 'set_global_assignment -name VERILOG_MACRO "C5G_LIGHT_SHOW=1"' \
+            'set_global_assignment -name VERILOG_FILE ../hdl/light_show.v'
+    fi
     for path in "${sources[@]}"; do
         assignment=VERILOG_FILE
         if [[ $path == *.sv ]]; then assignment=SYSTEMVERILOG_FILE; fi
