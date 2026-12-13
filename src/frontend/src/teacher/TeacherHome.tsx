@@ -8,7 +8,7 @@ import { BoardSchedule } from '@/components/booking/BoardSchedule';
 import { SessionCard } from '@/components/booking/SessionCard';
 import { getTomskToday, toDateKey } from '@/components/booking/bookingTime';
 import { useLoad } from './data';
-import { loadLabList, loadGroups } from './queries';
+import { loadLabList } from './queries';
 import { LoadState, Publication } from './Shared';
 import { useTeacherStyles } from './styles';
 
@@ -120,47 +120,6 @@ export function TeacherLabs() {
     </div>
   );
 }
-export function TeacherGroups() {
-  const s = useTeacherStyles();
-  const groups = useLoad(loadGroups);
-  return (
-    <div className={s.page}>
-      <section className={s.card}>
-        <div className={s.header}>
-          <h1 className={s.title}>Мои группы</h1>
-          <Button appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={groups.retry}>
-            Обновить
-          </Button>
-        </div>
-        {!groups.data ? (
-          <LoadState {...groups} />
-        ) : groups.data.length === 0 ? (
-          <p className={s.empty}>За вами пока не закреплены группы. Обратитесь к администратору.</p>
-        ) : (
-          <div className={s.scroll}>
-            <table className={s.table} aria-label="Мои группы">
-              <thead>
-                <tr>
-                  <th>Учебная группа</th>
-                </tr>
-              </thead>
-              <tbody>
-                {groups.data.map((g) => (
-                  <tr key={g.id}>
-                    <td>
-                      <strong>{g.name}</strong>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
-
 export function TeacherBoard() {
   const s = useTeacherStyles();
   const board = useBoardStatus();
