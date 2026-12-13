@@ -10,7 +10,7 @@ import {
   TabList,
   tokens,
 } from '@fluentui/react-components';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { useRunStatus } from '@/hooks/useRunStatus';
 import { useRunLogs } from '@/hooks/useRunLogs';
 import { useSubmission } from '@/hooks/useSubmission';
@@ -137,6 +137,8 @@ function formatDateTime(isoDate: string): string {
 export const ReportPage: React.FC = () => {
   const styles = useStyles();
   const { submissionId } = useParams();
+  const page = useLocation().state?.page;
+  const historyUrl = Number.isSafeInteger(page) && page > 1 ? '/history?page=' + page : '/history';
   const { submission, lab, error, isNotFound, retry } = useSubmission(submissionId);
   // Тот же хук, что в рабочем пространстве: если проверка ещё идёт, отчёт обновится сам
   const { run, isConnectionLost, error: runError } = useRunStatus(submissionId ?? null);
@@ -149,7 +151,7 @@ export const ReportPage: React.FC = () => {
     return (
       <div className={styles.stateMessage}>
         Отчёт не найден
-        <Link to="/history" className={styles.link}>
+        <Link to={historyUrl} className={styles.link}>
           К истории проверок
         </Link>
       </div>
@@ -182,7 +184,7 @@ export const ReportPage: React.FC = () => {
         <nav aria-label="Навигация">
           <ol className={styles.breadcrumbs}>
             <li>
-              <Link to="/history" className={styles.link}>
+              <Link to={historyUrl} className={styles.link}>
                 История
               </Link>
             </li>

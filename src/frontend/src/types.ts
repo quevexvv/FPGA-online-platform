@@ -176,3 +176,18 @@ export interface BoardStatus {
   updated_at: string | null;
   server_time: string;
 }
+
+export interface HistoryItem extends SubmissionSummary {
+  lab_title: string;
+  run_state: RunState;
+  result_status: RunResult | null;
+  elapsed_seconds: number;
+  open_passed: number | null;
+  open_total: number | null;
+  total_passed: number | null;
+  total_tests: number | null;
+}
+export interface HistoryPageData {
+  items: HistoryItem[];
+  total: number;
+}

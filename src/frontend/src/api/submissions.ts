@@ -1,4 +1,5 @@
 import {
+  HistoryPageData,
   RunLogs,
   RunStatus,
   SubmissionDetail,
@@ -7,7 +8,16 @@ import {
 } from '@/types';
 import { ApiConnectionError, apiRequest } from './client';
 
-// Отправить код решения. Сервер сохраняет его и ставит проверку в очередь
+const resultStatuses = [
+  'passed',
+  'mismatch',
+  'build_error',
+  'board_error',
+  'invalid_input',
+  'busy',
+  'internal_error',
+  'window_closed',
+];
 function validSubmission(item: SubmissionSummary) {
   return (
     typeof item?.id === 'string' &&
@@ -60,19 +70,7 @@ export async function getSubmissionRun(submissionId: string): Promise<RunStatus>
     typeof run.hardware_verified !== 'boolean' ||
     !Number.isFinite(run.elapsed_seconds) ||
     !(run.poll_after_seconds === null || Number.isFinite(run.poll_after_seconds)) ||
-    !(
-      run.result_status === null ||
-      [
-        'passed',
-        'mismatch',
-        'build_error',
-        'board_error',
-        'invalid_input',
-        'busy',
-        'internal_error',
-        'window_closed',
-      ].includes(run.result_status)
-    ) ||
+    !(run.result_status === null || resultStatuses.includes(run.result_status)) ||
     !(
       run.error === null ||
       (typeof run.error?.message === 'string' && typeof run.error.code === 'string')
@@ -150,4 +148,34 @@ export async function getLatestSubmission(labId: string): Promise<SubmissionDeta
   const list = await getLabSubmissions(labId, 1);
   if (list.length === 0) return null;
   return getSubmission(list[0].id);
+}
+
+// История включает и работы, которые уже сняты с публикации.
+export async function getHistoryPage(limit: number, offset: number): Promise<HistoryPageData> {
+  const params = new URLSearchParams({
+    include_total: 'true',
+    limit: String(limit),
+    offset: String(offset),
+  });
+  const page = await apiRequest<HistoryPageData>('/submissions?' + params);
+  if (
+    !Number.isSafeInteger(page?.total) ||
+    page.total < 0 ||
+    !Array.isArray(page.items) ||
+    page.items.length > limit ||
+    !page.items.every(
+      (item) =>
+        validSubmission(item) &&
+        typeof item.lab_title === 'string' &&
+        ['not_started', 'queued', 'running', 'finished'].includes(item.run_state) &&
+        (item.result_status === null || resultStatuses.includes(item.result_status)) &&
+        Number.isFinite(item.elapsed_seconds) &&
+        item.elapsed_seconds >= 0 &&
+        [item.open_passed, item.open_total, item.total_passed, item.total_tests].every(
+          (n) => n === null || (Number.isInteger(n) && n >= 0),
+        ),
+    )
+  )
+    throw new ApiConnectionError('invalid-response');
+  return page;
 }
