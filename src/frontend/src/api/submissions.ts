@@ -1,11 +1,21 @@
-import { RunLogs, RunStatus, SubmissionDetail, SubmissionSummary } from '@/types';
+import {
+  RunLogs,
+  RunStatus,
+  SubmissionDetail,
+  SubmissionLanguage,
+  SubmissionSummary,
+} from '@/types';
 import { ApiConnectionError, apiRequest } from './client';
 
 // Отправить код решения. Сервер сохраняет его и ставит проверку в очередь
-export function submitSolution(labId: string, sourceCode: string): Promise<SubmissionSummary> {
+export function submitSolution(
+  labId: string,
+  sourceCode: string,
+  language: SubmissionLanguage,
+): Promise<SubmissionSummary> {
   return apiRequest<SubmissionSummary>(`/labs/${encodeURIComponent(labId)}/submissions`, {
     method: 'POST',
-    body: { source_code: sourceCode },
+    body: { source_code: sourceCode, language },
     withCsrf: true,
   });
 }

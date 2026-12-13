@@ -187,7 +187,8 @@ export const ReportPage: React.FC = () => {
               </Link>
             </li>
             <li className={styles.crumbSeparator} aria-current="page">
-              {lab ? `${lab.title}: ` : ''}student_top.v
+              {lab ? `${lab.title}: ` : ''}student_top.
+              {submission.language === 'systemverilog' ? 'sv' : 'v'}
             </li>
           </ol>
         </nav>
@@ -234,11 +235,13 @@ export const ReportPage: React.FC = () => {
               <OpenTestsTable tests={tests} selectedIndex={testIndex} onSelect={setSelectedIndex} />
             ) : (
               <p className={styles.empty}>
-                {run?.state === 'finished'
-                  ? 'Открытые примеры не запускались'
-                  : isConnectionLost || runError
-                    ? 'Результаты проверки пока недоступны'
-                    : 'Появятся, когда проверка закончится'}
+                {run?.state === 'not_started'
+                  ? 'Проверка не запускалась'
+                  : run?.state === 'finished'
+                    ? 'Открытые примеры не запускались'
+                    : isConnectionLost || runError
+                      ? 'Результаты проверки пока недоступны'
+                      : 'Появятся, когда проверка закончится'}
               </p>
             )}
           </section>
