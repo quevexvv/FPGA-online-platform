@@ -3,6 +3,7 @@ import {
   Button,
   makeStyles,
   mergeClasses,
+  Select,
   Spinner,
   Tab,
   TabList,
@@ -14,6 +15,7 @@ import { ApiConnectionError, ApiError } from '@/api/client';
 import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
 import { useAuth } from '@/auth/AuthContext';
 import { submitSolution } from '@/api/submissions';
+import { useCodeDraft } from '@/hooks/useCodeDraft';
 import { useLab } from '@/hooks/useLab';
 import { labLockReason } from '@/components/labs/labLockReason';
 import { useLatestSubmission } from '@/hooks/useLatestSubmission';
@@ -192,48 +194,20 @@ type EditorTab = 'code' | 'task';
 // localStorage может быть недоступен (приватный режим, запрет в браузере), поэтому try/catch
 const LAST_LAB_KEY = 'workspace:lastLabId';
 
-function readLastLabId(): string | null {
+function readLastLabId(userId: string): string | null {
   try {
-    return localStorage.getItem(LAST_LAB_KEY);
+    return localStorage.getItem(LAST_LAB_KEY + ':' + userId);
   } catch {
     return null;
   }
 }
 
-function saveLastLabId(labId: string | null) {
+function saveLastLabId(userId: string, labId: string | null) {
   try {
-    if (labId) localStorage.setItem(LAST_LAB_KEY, labId);
-    else localStorage.removeItem(LAST_LAB_KEY);
+    if (labId) localStorage.setItem(LAST_LAB_KEY + ':' + userId, labId);
+    else localStorage.removeItem(LAST_LAB_KEY + ':' + userId);
   } catch {
     // Не получилось запомнить — не страшно, вкладка просто предложит выбрать лабораторную
-  }
-}
-
-// Черновики кода хранятся отдельно для каждого пользователя и лабораторной
-function readDraft(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function saveDraft(key: string, code: string) {
-  try {
-    localStorage.setItem(key, code);
-  } catch {
-    // Если хранилище недоступно, редактор продолжит работать
-  }
-}
-
-function clearDraft(key: string, submittedCode: string) {
-  try {
-    // Не удаляем черновик, если код изменился во время отправки
-    if (localStorage.getItem(key) === submittedCode) {
-      localStorage.removeItem(key);
-    }
-  } catch {
-    // Не удалось удалить черновик
   }
 }
 
@@ -286,11 +260,16 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   const draftKey = `workspace:draft:${userId}:${lab.id}`;
   const uncertainKey = `workspace:uncertain:${userId}:${lab.id}`;
 
-  // Сначала открываем черновик, затем последнюю отправку, затем шаблон
-  const [initialCode] = useState(
-    () => readDraft(draftKey) ?? lastSubmission?.source_code ?? lab.template,
+  const { user } = useAuth();
+  const canSubmit = user?.role === 'student';
+  const { draft, initialCode, conflict, warning, save, reload, clearSubmitted } = useCodeDraft(
+    draftKey,
+    {
+      code: lastSubmission?.source_code ?? lab.template,
+      language: lastSubmission?.language ?? 'verilog',
+    },
   );
-  const [code, setCode] = useState(initialCode);
+  const { code, language } = draft;
   const editorRef = useRef<CodeEditorHandle>(null);
   const template = lab.template.replace(/\r\n?/g, '\n');
   const isExample = code.replace(/\r\n?/g, '\n') === template;
@@ -327,12 +306,11 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
 
   // Запоминаем лабораторную, чтобы в следующий раз вкладка в шапке открыла её
   useEffect(() => {
-    saveLastLabId(lab.id);
-  }, [lab.id]);
+    saveLastLabId(userId, lab.id);
+  }, [userId, lab.id]);
 
   const handleCodeChange = (value: string) => {
-    setCode(value);
-    saveDraft(draftKey, value);
+    save({ code: value });
   };
 
   const handleResetExample = () => {
@@ -342,7 +320,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   };
 
   const handleSubmit = async () => {
-    if (lab.is_locked || isSubmitting || !code.trim()) return;
+    if (!canSubmit || conflict || lab.is_locked || isSubmitting || !code.trim()) return;
     if (
       submissionUncertain &&
       !window.confirm(
@@ -351,7 +329,8 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
     )
       return;
     // Сохраняем текущий код до сетевого запроса. При ошибке черновик не удаляем.
-    saveDraft(draftKey, code);
+    if (!save({})) return;
+    setSubmissionId(null);
     // Если вкладку обновят до ответа, исход запроса тоже останется неопределённым.
     saveUncertainSubmission(uncertainKey, true);
     setSubmissionUncertain(false);
@@ -359,7 +338,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
     setSubmitMessage(null);
     setSubmitError(null);
     try {
-      const submission = await submitSolution(lab.id, code);
+      const submission = await submitSolution(lab.id, code, language);
       if (
         !submission ||
         typeof submission.id !== 'string' ||
@@ -368,7 +347,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
         throw new ApiConnectionError('invalid-response');
       }
       saveUncertainSubmission(uncertainKey, false);
-      clearDraft(draftKey, code);
+      clearSubmitted(draft);
       // Время от сервера в UTC, показываем в часовом поясе пользователя
       const time = new Date(submission.created_at).toLocaleTimeString('ru-RU', {
         hour: '2-digit',
@@ -422,9 +401,23 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
             selectedValue={tab}
             onTabSelect={(_, data) => setTab(data.value as EditorTab)}
           >
-            <Tab value="code">student_top.v</Tab>
+            <Tab value="code">student_top.{language === 'systemverilog' ? 'sv' : 'v'}</Tab>
             <Tab value="task">Задание</Tab>
           </TabList>
+          {tab === 'code' && (
+            <Select
+              size="small"
+              aria-label="Язык решения"
+              value={language}
+              disabled={isSubmitting}
+              onChange={(_, data) =>
+                save({ language: data.value === 'systemverilog' ? 'systemverilog' : 'verilog' })
+              }
+            >
+              <option value="verilog">Verilog</option>
+              <option value="systemverilog">SystemVerilog</option>
+            </Select>
+          )}
           {tab === 'code' && (
             <Button
               className={styles.resetButton}
@@ -439,13 +432,31 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
           )}
         </div>
 
+        {warning && (
+          <p role="status" className={styles.lockNotice}>
+            Хранилище браузера ограничено. Скопируйте код перед выходом.
+          </p>
+        )}
+        {conflict && (
+          <div role="alert" className={styles.lockNotice}>
+            Черновик изменён в другой вкладке. Какую версию оставить?
+            <div>
+              <Button disabled={isSubmitting} onClick={() => save({}, true)}>
+                Оставить мою
+              </Button>
+              <Button disabled={isSubmitting} onClick={reload}>
+                Загрузить сохранённую
+              </Button>
+            </div>
+          </div>
+        )}
         {/* Редактор только прячем, а не убираем: так не теряются курсор и история отмены */}
         <div className={tab === 'code' ? styles.editorWrapper : styles.hidden}>
           <CodeEditor
             ref={editorRef}
             initialValue={initialCode}
             onChange={handleCodeChange}
-            ariaLabel="Код решения на Verilog"
+            ariaLabel="Код решения"
           />
         </div>
 
@@ -481,20 +492,24 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
           aria-label="Проверка решения"
         >
           <div className={styles.checkHeader}>
-            <Button
-              className={styles.submitButton}
-              appearance="primary"
-              size="large"
-              icon={<Play20Filled />}
-              onClick={handleSubmit}
-              disabled={lab.is_locked || isSubmitting || code.trim() === ''}
-            >
-              {isSubmitting
-                ? 'Отправляем...'
-                : submissionUncertain
-                  ? 'Повторить отправку'
-                  : 'Отправить на проверку'}
-            </Button>
+            {canSubmit ? (
+              <Button
+                className={styles.submitButton}
+                appearance="primary"
+                size="large"
+                icon={<Play20Filled />}
+                onClick={handleSubmit}
+                disabled={conflict || lab.is_locked || isSubmitting || code.trim() === ''}
+              >
+                {isSubmitting
+                  ? 'Отправляем...'
+                  : submissionUncertain
+                    ? 'Повторить отправку'
+                    : 'Отправить на проверку'}
+              </Button>
+            ) : (
+              <span>Отправка решений доступна только студентам</span>
+            )}
             <div className={styles.steps}>
               <RunSteps states={getStepStates(run)} />
             </div>
@@ -509,6 +524,16 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
           <RunLog
             run={run}
             submitMessage={submitMessage}
+            isSubmitting={isSubmitting}
+            emptyHint={
+              !canSubmit
+                ? 'Просмотр лабораторной работы'
+                : lab.is_locked
+                  ? 'Отправка недоступна'
+                  : conflict
+                    ? 'Выберите версию черновика'
+                    : 'Напишите решение и нажмите «Отправить на проверку»'
+            }
             submitError={submitError}
             isConnectionLost={runStatus.isConnectionLost}
             runError={runStatus.error}
@@ -545,12 +570,12 @@ export const WorkspacePage: React.FC = () => {
 
   // Запомненной лабораторной больше нет — забываем её, чтобы вкладка не вела на «не найдена»
   useEffect(() => {
-    if (isNotFound && labId === readLastLabId()) saveLastLabId(null);
-  }, [isNotFound, labId]);
+    if (user && isNotFound && labId === readLastLabId(user.id)) saveLastLabId(user.id, null);
+  }, [isNotFound, labId, user]);
 
   // Рабочее пространство открыли из шапки, без лабораторной в адресе
   if (!labId) {
-    const lastLabId = readLastLabId();
+    const lastLabId = user ? readLastLabId(user.id) : null;
     // replace: адрес /workspace не остаётся в истории, и «назад» не вернёт сюда снова
     if (lastLabId) return <Navigate to={`/workspace/${lastLabId}`} replace />;
     return (

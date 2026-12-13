@@ -134,7 +134,7 @@ export const HistoryRow: React.FC<{ item: HistoryItem }> = ({ item }) => {
   return (
     <tr>
       <td className={styles.cell}>{formatDateTime(item.submission.created_at)}</td>
-      <td className={mergeClasses(styles.cell, styles.lab)}>{item.labTitle}: student_top.v</td>
+      <td className={mergeClasses(styles.cell, styles.lab)}>{item.labTitle}</td>
       <td className={styles.cell}>
         {result && (
           <span className={mergeClasses(styles.badge, styles[`${tone}Badge`])}>

@@ -48,7 +48,9 @@ export interface SubmissionSummary {
 }
 
 // Отправленное решение вместе с кодом (GET /submissions/{id})
+export type SubmissionLanguage = 'verilog' | 'systemverilog';
 export interface SubmissionDetail extends SubmissionSummary {
+  language: SubmissionLanguage;
   source_code: string;
 }
 

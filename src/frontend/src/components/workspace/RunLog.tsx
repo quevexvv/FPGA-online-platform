@@ -28,13 +28,13 @@ function buildLines(
   submitError: string | null,
   isConnectionLost: boolean,
   runError: string | null,
+  emptyHint: string,
 ): LogLine[] {
   const lines: LogLine[] = [];
 
   if (submitError) lines.push({ kind: 'error', text: submitError });
   if (!submitMessage && !run && !runError && !isConnectionLost) {
-    if (!submitError)
-      lines.push({ kind: 'muted', text: 'Напишите решение и нажмите «Отправить на проверку»' });
+    if (!submitError) lines.push({ kind: 'muted', text: emptyHint });
     return lines;
   }
   if (submitMessage) lines.push({ kind: 'info', text: submitMessage });
@@ -140,6 +140,8 @@ const useStyles = makeStyles({
 
 interface RunLogProps {
   run: RunStatus | null;
+  emptyHint: string;
+  isSubmitting: boolean;
   submitMessage: string | null;
   submitError: string | null;
   isConnectionLost: boolean;
@@ -151,6 +153,8 @@ interface RunLogProps {
 // «Терминал»: что происходит с отправленным решением, строка за строкой
 export const RunLog: React.FC<RunLogProps> = ({
   run,
+  emptyHint,
+  isSubmitting,
   submitMessage,
   submitError,
   isConnectionLost,
@@ -159,7 +163,9 @@ export const RunLog: React.FC<RunLogProps> = ({
   action,
 }) => {
   const styles = useStyles();
-  const lines = buildLines(run, submitMessage, submitError, isConnectionLost, runError);
+  const lines: LogLine[] = isSubmitting
+    ? [{ kind: 'info', text: 'Отправляем решение…' }]
+    : buildLines(run, submitMessage, submitError, isConnectionLost, runError, emptyHint);
 
   return (
     <div className={styles.terminal}>

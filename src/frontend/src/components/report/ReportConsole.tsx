@@ -58,7 +58,9 @@ export const ReportConsole: React.FC<{
           <li className={styles.muted}>
             {statusUnavailable
               ? 'Статус проверки недоступен'
-              : 'Результаты появятся после проверки'}
+              : run?.state === 'not_started'
+                ? 'Проверка не запускалась'
+                : 'Результаты появятся после проверки'}
           </li>
         )}
         {isFinished &&
