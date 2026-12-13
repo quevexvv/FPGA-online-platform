@@ -50,6 +50,10 @@ export async function submitSolution(
 // Последняя попытка проверки отправленного решения. Только чтение, поэтому без CSRF
 export async function getSubmissionRun(submissionId: string): Promise<RunStatus> {
   const run = await apiRequest<RunStatus>(`/submissions/${encodeURIComponent(submissionId)}/run`);
+  return requireRun(run, submissionId);
+}
+
+export function requireRun(run: RunStatus, submissionId: string): RunStatus {
   if (
     run?.submission_id !== submissionId ||
     (run.queue_position != null &&
@@ -104,6 +108,10 @@ export async function getSubmissionRun(submissionId: string): Promise<RunStatus>
 // или не сохранился для старой проверки.
 export async function getSubmissionLogs(submissionId: string): Promise<RunLogs> {
   const logs = await apiRequest<RunLogs>(`/submissions/${encodeURIComponent(submissionId)}/logs`);
+  return requireLogs(logs);
+}
+
+export function requireLogs(logs: RunLogs): RunLogs {
   if (
     !logs ||
     !(logs.run_id === null || typeof logs.run_id === 'string') ||
@@ -160,6 +168,10 @@ export async function getHistoryPage(limit: number, offset: number): Promise<His
     offset: String(offset),
   });
   const page = await apiRequest<HistoryPageData>('/submissions?' + params);
+  return requireHistoryPage(page, limit);
+}
+
+export function requireHistoryPage(page: HistoryPageData, limit: number): HistoryPageData {
   if (
     !Number.isSafeInteger(page?.total) ||
     page.total < 0 ||
