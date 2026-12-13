@@ -22,7 +22,7 @@ Usage:
   bash deploy/stack.sh logs [service ...]
   bash deploy/stack.sh logs worker
   bash deploy/stack.sh grant-admin <account-email> [--revoke]
-  bash deploy/stack.sh seed-demo
+  bash deploy/stack.sh seed-demo [--light-show]
   bash deploy/stack.sh down
   bash deploy/stack.sh reset
 
@@ -97,17 +97,24 @@ start_worker() {
 seed_demo() (
     lock_state
     local output=$state/demo-bindings.json temporary
+    if [[ ${1:-} == --light-show ]]; then
+        output=$state/light-show-bindings.json
+    fi
     temporary=$(mktemp -- "$state/.demo-bindings.XXXXXXXX")
     trap 'rm -f -- "$temporary"' EXIT
-    "${compose[@]}" exec -T api /bin/sh /usr/local/bin/with-database python -m app.modules.bookings.demo --labs-only > "$temporary"
+    "${compose[@]}" exec -T api /bin/sh /usr/local/bin/with-database python -m app.modules.bookings.demo --labs-only "$@" > "$temporary"
     if [[ -e $output || -L $output ]]; then
         if [[ ! -f $output || -L $output ]] || ! cmp -s -- "$temporary" "$output"; then
-            fail 'Existing demo-bindings.json differs. Choose explicit FPGA_BINDINGS for the operator configuration.'
+            fail "Existing $output differs. Choose explicit FPGA_BINDINGS for the operator configuration."
         fi
     else
         mv -T -- "$temporary" "$output"
     fi
-    printf 'Demo laboratories are ready. Start with «Передача входного слова».\n'
+    if [[ ${1:-} == --light-show ]]; then
+        printf 'Light show ready. Keep GPIO disconnected. Start the worker with FPGA_BINDINGS=%q\n' "$output"
+    else
+        printf 'Demo laboratories are ready. Start with «Передача входного слова».\n'
+    fi
 )
 
 reset_stack() {
@@ -142,7 +149,7 @@ reset_stack() {
         find -P "$state/jobs" -xdev -type d -exec chmod u+w -- {} +
     fi
     rm -rf --one-file-system -- "$state/jobs" "$state/catalog"
-    rm -f -- "$state/demo-bindings.json" "$password_file"
+    rm -f -- "$state/demo-bindings.json" "$state/light-show-bindings.json" "$password_file"
     printf 'Stack data reset. Run up to create a fresh database.\n'
 }
 
@@ -197,8 +204,9 @@ case "${1:---help}" in
         "${compose[@]}" exec -T api /bin/sh /usr/local/bin/with-database python -m app.modules.admin.grant "$@"
         ;;
     seed-demo)
-        [[ $# == 1 ]] || fail 'Expected seed-demo.'
-        seed_demo
+        [[ $# == 1 || ( $# == 2 && $2 == --light-show ) ]] || fail 'Expected seed-demo [--light-show].'
+        shift
+        seed_demo "$@"
         ;;
     --help|-h) usage ;;
     *) usage >&2; exit 2 ;;

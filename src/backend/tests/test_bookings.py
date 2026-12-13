@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from threading import Barrier
 from uuid import UUID
 
@@ -9,9 +10,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.config import Settings
+from app.integrations.fpga.package import prepare_package
 from app.main import create_app
 from app.modules.bookings import service
-from app.modules.bookings.demo import LABS, prepare_demo
+from app.modules.bookings.demo import LABS, LIGHT_SHOW, prepare_demo, prepare_demo_labs
 from app.modules.bookings.models import Booking, RunBooking
 from app.modules.bookings.schemas import Interval
 from app.modules.runs.models import Run
@@ -45,6 +47,31 @@ def interval(start, end):
         "starts_at": (BASE + timedelta(minutes=start)).isoformat(),
         "ends_at": (BASE + timedelta(minutes=end)).isoformat(),
     }
+
+
+def test_optional_light_show_can_be_booked_and_packaged_without_prerequisites(site):
+    http, accounts, clock = site
+    with http.app.state.session_factory() as db, db.begin():
+        original = prepare_demo_labs(db)
+        bindings = prepare_demo_labs(db, light_show=True)
+        assert prepare_demo_labs(db, light_show=True) == bindings
+        assert bindings.labs.keys() - original.labs.keys() == {LIGHT_SHOW[0]}
+        assert original.labs.items() <= bindings.labs.items()
+    headers = login(http, accounts, "student")
+    path = f"/labs/{LIGHT_SHOW[0]}"
+    assert not http.get(path).json()["is_locked"]
+    assert http.get(f"/labs/{SECOND}").json()["is_locked"]
+    assert http.post(path + "/bookings", json=interval(2, 12), headers=headers).status_code == 201
+    clock[0] += timedelta(minutes=2)
+    source = (Path(__file__).parents[2] / "fpga/examples/light-show/student_top.v").read_text()
+    submission = http.post(path + "/submissions", json={"source_code": source}, headers=headers)
+    assert submission.status_code == 201
+    with http.app.state.session_factory() as db:
+        run = db.scalar(select(Run).where(Run.submission_id == UUID(submission.json()["id"])))
+        package = prepare_package(db, run.id, bindings)
+        assert package.manifest["test_set"] == "light-show-v1"
+        assert package.manifest["kind"] == "sequential"
+        assert package.source == source.encode()
 
 
 def test_calendar_auth_limits_deadline_progress_and_owner(site):
