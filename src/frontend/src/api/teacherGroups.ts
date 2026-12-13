@@ -20,6 +20,7 @@ export interface TeacherGroup {
 export interface GroupStudent {
   id: string;
   full_name: string;
+  avatar_url?: string | null;
 }
 export interface GroupAssignment {
   lab_id: string;
