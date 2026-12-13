@@ -139,6 +139,7 @@ function describeBookingError(error: unknown): string {
 
 interface BookingDialogContentProps {
   lab: BookingLab;
+  now: number;
   initialSuggestion: BookingSuggestion | null;
   canBook: boolean;
   isSubmitting: boolean;
@@ -150,6 +151,7 @@ interface BookingDialogContentProps {
 // При каждом открытии выбор даты и интервала начинается заново.
 const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
   lab,
+  now,
   initialSuggestion,
   canBook,
   isSubmitting,
@@ -158,9 +160,9 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
   onBooked,
 }) => {
   const styles = useStyles();
-  const [today] = useState(getTomskToday);
-  const [month, setMonth] = useState(today);
-  const [date, setDate] = useState(today);
+  const today = getTomskToday(now);
+  const [chosenDate, setDate] = useState(today);
+  const date = chosenDate < today ? today : chosenDate;
   const [slotId, setSlotId] = useState<string | null>(initialSuggestion?.slot_id ?? null);
   const [startInput, setStartInput] = useState<string | null>(
     initialSuggestion ? formatBookingTime(Date.parse(initialSuggestion.starts_at)) : null,
@@ -175,7 +177,11 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
   );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const pending = useRef(false);
-  const { slots, error, retry } = useBookingSlots(toDateKey(date), lab.lab_id);
+  const { slots, error, retry } = useBookingSlots(
+    toDateKey(date),
+    lab.lab_id,
+    Math.ceil(now / 60000),
+  );
 
   const selectedSlot = slots?.find((slot) => slot.slot_id === slotId) ?? null;
   const bounds = selectedSlot ? getBookingBounds(selectedSlot, lab.min_minutes) : null;
@@ -207,8 +213,10 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
       : null;
 
   const selectSlot = (id: string | null) => {
+    if (id) setDate(date);
     setSlotId(id);
-    setStartInput(null);
+    const slot = slots?.find((item) => item.slot_id === id);
+    setStartInput(slot ? formatBookingTime(Date.parse(slot.starts_at)) : null);
     setDurationInput(null);
   };
 
@@ -287,12 +295,12 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
 
       <DialogContent className={styles.content}>
         <MonthCalendar
-          month={month}
+          month={date}
           selected={date}
           minDate={today}
           disabled={isSubmitting}
           onSelect={handleDateSelect}
-          onMonthChange={setMonth}
+          onMonthChange={(month) => handleDateSelect(month < today ? today : month)}
         />
 
         <div>
@@ -333,6 +341,11 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
             </div>
           )}
 
+          {slotId && slots && !selectedSlot && (
+            <p className={styles.hint} role="status">
+              Выбранный интервал больше недоступен. Выберите время заново.
+            </p>
+          )}
           {selectedSlot &&
             (bounds ? (
               <div className={styles.fields}>
@@ -373,7 +386,9 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
                   />
                 </Field>
                 {reservation && (
-                  <p className={styles.hint}>Время брони: {slotLabel(reservation)}</p>
+                  <p className={styles.hint}>
+                    Время брони: {formatBookingDate(date)}, {slotLabel(reservation)}
+                  </p>
                 )}
               </div>
             ) : (
@@ -417,6 +432,7 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
 interface BookingDialogProps {
   open: boolean;
   lab: BookingLab;
+  now: number;
   initialSuggestion: BookingSuggestion | null;
   canBook: boolean;
   onOpenChange: (open: boolean) => void;
@@ -427,6 +443,7 @@ interface BookingDialogProps {
 export const BookingDialog: React.FC<BookingDialogProps> = ({
   open,
   lab,
+  now,
   initialSuggestion,
   canBook,
   onOpenChange,
@@ -447,6 +464,7 @@ export const BookingDialog: React.FC<BookingDialogProps> = ({
         {open && (
           <BookingDialogContent
             lab={lab}
+            now={now}
             initialSuggestion={initialSuggestion}
             canBook={canBook}
             isSubmitting={isSubmitting}

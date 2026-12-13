@@ -61,11 +61,11 @@ export function useBoardStatus() {
         shouldRetry = isTemporaryApiError(error);
         if (isCurrent()) {
           // Не показываем старый статус платы как актуальный после потери связи.
-          setState({
+          setState((previous) => ({
             status: null,
-            clock: null,
+            clock: previous.clock,
             error: describeApiError(error, 'Не удалось получить состояние стенда'),
-          });
+          }));
         }
       } finally {
         running = false;
@@ -100,4 +100,21 @@ export function useBoardStatus() {
   }, []);
 
   return { ...state, isRefreshing, refresh };
+}
+
+// Та же опора времени, что у таймера сессии, в том числе после возврата на вкладку.
+export function useServerNow(clock: ServerClock | null) {
+  const [tick, setTick] = useState(() => performance.now());
+  useEffect(() => {
+    const update = () => setTick(performance.now());
+    const timer = window.setInterval(update, 1000);
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+      window.removeEventListener('focus', update);
+    };
+  }, []);
+  return clock ? clock.serverTimeAtReceipt + Math.max(0, tick - clock.receivedAt) : null;
 }

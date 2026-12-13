@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Badge,
   Button,
@@ -77,6 +77,7 @@ function actionError(error: unknown, action: BookingAction): string {
 }
 
 interface MyBookingCardProps {
+  now: number | null;
   booking: OwnBooking;
   labTitle: string | undefined;
   disabled: boolean;
@@ -86,6 +87,7 @@ interface MyBookingCardProps {
 
 export const MyBookingCard: React.FC<MyBookingCardProps> = ({
   booking,
+  now,
   labTitle,
   disabled,
   onChanged,
@@ -93,23 +95,18 @@ export const MyBookingCard: React.FC<MyBookingCardProps> = ({
 }) => {
   const styles = useStyles();
   const navigate = useNavigate();
-  const [now, setNow] = useState(Date.now);
+
   const [action, setAction] = useState<BookingAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const pending = useRef(false);
 
-  useEffect(() => {
-    const timerId = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timerId);
-  }, []);
-
   const startsAt = Date.parse(booking.starts_at);
   const endsAt = Date.parse(booking.ends_at);
   const active = booking.state === 'active';
-  const hasStarted = now >= startsAt;
-  const hasEnded = now >= endsAt;
+  const hasStarted = now !== null && now >= startsAt;
+  const hasEnded = now !== null && now >= endsAt;
   // По времени определяем только доступность кнопок; статус и окно check-in подтверждает API.
-  const canCancel = booking.state === 'reserved' && !hasStarted;
+  const canCancel = now !== null && booking.state === 'reserved' && !hasStarted;
   const canCheckIn = booking.state === 'reserved' && hasStarted && !hasEnded;
   const busy = disabled || action !== null;
 
@@ -140,16 +137,22 @@ export const MyBookingCard: React.FC<MyBookingCardProps> = ({
           Моя бронь
         </h2>
         <Badge appearance="tint" color={active ? 'success' : 'informative'}>
-          {active ? 'Активна' : hasStarted ? 'Ожидает подтверждения' : 'Предстоящая'}
+          {now === null || hasEnded
+            ? 'Уточняем статус'
+            : active
+              ? 'Активна'
+              : hasStarted
+                ? 'Ожидает подтверждения'
+                : 'Предстоящая'}
         </Badge>
       </div>
       <p className={styles.description}>{labTitle ?? 'Забронированная лабораторная работа'}</p>
       <p className={styles.time}>{bookingLabel(booking)}</p>
       <p className={styles.description}>
-        {hasEnded
+        {now === null || hasEnded
           ? 'Ожидаем обновления состояния брони.'
           : active
-            ? 'Присутствие подтверждено. Можно работать со стендом.'
+            ? 'Присутствие подтверждено. Бронь активна.'
             : hasStarted
               ? 'Время брони наступило. Подтвердите присутствие.'
               : 'Подтверждение присутствия станет доступно после начала брони.'}
@@ -169,7 +172,7 @@ export const MyBookingCard: React.FC<MyBookingCardProps> = ({
             {action === 'check-in' ? 'Подтверждаем...' : 'Подтвердить присутствие'}
           </Button>
         )}
-        {active && !hasEnded && (
+        {now !== null && active && !hasEnded && (
           <Button
             appearance="primary"
             disabled={busy}
