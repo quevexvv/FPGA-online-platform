@@ -1,13 +1,32 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { getCurrentUser, login, logout, updateStudyGroup } from '@/api/auth';
 import {
   ApiConnectionError,
   ApiError,
   getApiSessionVersion,
-  setApiSessionActive,
+  setApiSession,
   subscribeToSessionExpired,
 } from '@/api/client';
 import { User } from '@/types';
+
+const tabId = Math.random().toString(36);
+const SESSION_EVENT = 'fpga:session-change';
+
+// Передаём только уведомление. Профиль каждая вкладка читает с сервера.
+function announceSessionChange() {
+  try {
+    const channel = new BroadcastChannel(SESSION_EVENT);
+    channel.postMessage(tabId);
+    channel.close();
+  } catch {
+    try {
+      localStorage.setItem(SESSION_EVENT, String(Date.now()));
+    } catch {
+      // При недоступном хранилище остаётся проверка при возврате на вкладку.
+    }
+  }
+}
 
 interface AuthContextValue {
   user: User | null;
@@ -23,6 +42,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const navigate = useNavigate();
+  const previousOwner = useRef<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -47,6 +68,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [],
   );
 
+  useEffect(() => {
+    let disposed = false;
+    let checking = false;
+    const restart = () => {
+      navigate('/labs', { replace: true });
+      setApiSession(null);
+      setUser(null);
+      setIsLoading(true);
+      setStartupError(null);
+      setSessionExpired(false);
+      setReloadCount((count) => count + 1);
+    };
+    const check = async () => {
+      if (document.hidden || checking || isSigningOut.current || isLoading || !user) return;
+      const version = getApiSessionVersion();
+      checking = true;
+      try {
+        const profile = await getCurrentUser();
+        if (disposed || version !== getApiSessionVersion() || isSigningOut.current) return;
+        if (profile?.id !== user.id || profile.role !== user.role) restart();
+      } catch {
+        // При временном сбое сохраняем редактор. Запись проходит отдельную сверку.
+      } finally {
+        checking = false;
+      }
+    };
+    const storage = (event: StorageEvent) => {
+      if (event.key === SESSION_EVENT) restart();
+    };
+    let channel: BroadcastChannel | undefined;
+    try {
+      channel = new BroadcastChannel(SESSION_EVENT);
+      channel.onmessage = (event) => {
+        if (event.data !== tabId) restart();
+      };
+    } catch {
+      window.addEventListener('storage', storage);
+    }
+    window.addEventListener('focus', check);
+    window.addEventListener('pageshow', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      disposed = true;
+      channel?.close();
+      window.removeEventListener('storage', storage);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('pageshow', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [user, isLoading, navigate]);
+
   // Только 401 (getCurrentUser возвращает null) означает отсутствие сессии.
   // Остальные ошибки показываем отдельно и не подменяем формой входа.
   useEffect(() => {
@@ -62,7 +134,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ) {
           throw new ApiConnectionError('invalid-response');
         }
-        setApiSessionActive(currentUser !== null);
+        previousOwner.current = currentUser?.id ?? null;
+        setApiSession(currentUser);
         setUser(currentUser);
         setStartupError(null);
       })
@@ -91,14 +164,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signIn = async (email: string, password: string) => {
-    const currentUser = await login(email, password);
-    setApiSessionActive(true);
+    const { user: currentUser, csrf_token } = await login(email, password);
+    if (previousOwner.current && previousOwner.current !== currentUser.id)
+      navigate('/labs', { replace: true });
+    previousOwner.current = currentUser.id;
+    setApiSession(currentUser, csrf_token);
+    announceSessionChange();
     setSessionExpired(false);
     setUser(currentUser);
   };
 
   const signOut = async () => {
     if (isSigningOut.current) return;
+    const version = getApiSessionVersion();
     isSigningOut.current = true;
     expiredDuringSignOut.current = false;
     try {
@@ -110,8 +188,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           throw error;
         }
       }
+      if (version !== getApiSessionVersion() && !expiredDuringSignOut.current) return;
       // При сетевом сбое не выдаём неподтверждённый выход за успешный.
-      setApiSessionActive(false);
+      setApiSession(null);
+      navigate('/login', { replace: true });
+      announceSessionChange();
       setSessionExpired(false);
       setUser(null);
     } finally {
