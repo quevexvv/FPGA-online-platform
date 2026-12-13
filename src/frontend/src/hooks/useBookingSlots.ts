@@ -12,9 +12,21 @@ interface SlotsState {
 }
 
 // При изменении дня или работы запрашиваем подходящие свободные интервалы.
-export function useBookingSlots(date: string, labId: string) {
+export function useBookingSlots(date: string, labId: string, minute: number) {
   const [state, setState] = useState<SlotsState | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) setRevision((v) => v + 1);
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   const requestKey = `${date}/${labId}/${reloadCount}`;
 
   useEffect(() => {
@@ -44,11 +56,18 @@ export function useBookingSlots(date: string, labId: string) {
     return () => {
       ignore = true;
     };
-  }, [date, labId, requestKey]);
+  }, [date, labId, requestKey, minute, revision]);
 
   const current = state?.requestKey === requestKey ? state : null;
   return {
-    slots: current?.slots ?? null,
+    // Пока обновляется ответ, нельзя выбрать уже прошедшее начало.
+    slots:
+      current?.slots?.flatMap((slot) => {
+        const start = Math.max(Date.parse(slot.starts_at), minute * 60000);
+        return start < Date.parse(slot.ends_at)
+          ? [{ ...slot, starts_at: new Date(start).toISOString() }]
+          : [];
+      }) ?? null,
     error: current?.error ?? null,
     retry: () => {
       setState(null);

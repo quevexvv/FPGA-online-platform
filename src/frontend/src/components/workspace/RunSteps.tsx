@@ -7,10 +7,10 @@ import { StepState, steps } from './runProgress';
 const useStyles = makeStyles({
   list: {
     display: 'flex',
-    minWidth: '340px',
+    minWidth: '308px',
     boxSizing: 'border-box',
     margin: 0,
-    padding: '0 20px',
+    padding: '0 18px 0 12px',
     listStyle: 'none',
   },
   // Каждый шаг — три строки: подпись сверху, кружок, подпись снизу.

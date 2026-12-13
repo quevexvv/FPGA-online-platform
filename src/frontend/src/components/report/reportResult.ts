@@ -1,6 +1,6 @@
 import { boardStateFromTest, mismatchedLeds } from '@/components/board/boardLayout';
 import { stageLabels } from '@/components/workspace/runProgress';
-import { RunStatus } from '@/types';
+import { HistoryItem, RunStatus } from '@/types';
 
 // Настроение итога: от него зависят значок и цвета карточки
 export type ResultTone = 'success' | 'warning' | 'error' | 'info' | 'pending';
@@ -131,36 +131,35 @@ export function resultStats(run: RunStatus | null): ResultStat[] {
   return stats;
 }
 
-// Короткий итог для таблицы истории: «Несовпадение тестов (LEDR3 не сошёлся)»
-export function shortResult(run: RunStatus): ResultText {
-  const tone = describeResult(run).tone;
-  const text = (title: string) => ({ tone, title, description: '' });
-
-  if (run.state === 'not_started') return text('Не запускалась');
-  if (run.state === 'queued') return text('В очереди');
-  if (run.state === 'running') return text(run.stage ? stageLabels[run.stage] : 'Проверка');
-
-  switch (run.result_status) {
+// В списке нет отдельных векторов и подтверждения запуска на реальной плате.
+export function shortResult(item: HistoryItem): Pick<ResultText, 'tone' | 'title'> {
+  if (item.run_state === 'not_started') return { title: 'Не запускалась', tone: 'info' };
+  if (item.run_state === 'queued') return { title: 'В очереди', tone: 'pending' };
+  if (item.run_state === 'running') return { title: 'Идёт проверка', tone: 'pending' };
+  switch (item.result_status) {
     case 'passed':
-      return text('Успешно (все тесты пройдены)');
-    case 'mismatch': {
-      const failed = run.tests.find((test) => !test.match);
-      if (!failed) return text('Не пройдены дополнительные проверки');
-      const names = mismatchedLeds(boardStateFromTest(failed));
-      const verb = names.length === 1 ? 'не сошёлся' : 'не сошлись';
-      return text(`Несовпадение тестов (${names.join(', ')} ${verb})`);
-    }
+      return { title: 'Все тесты пройдены', tone: 'success' };
+    case 'mismatch':
+      return {
+        title:
+          item.open_total !== null && item.open_total > 0 && item.open_passed === item.open_total
+            ? 'Не пройдены дополнительные проверки'
+            : 'Результат не совпал',
+        tone: 'warning',
+      };
     case 'build_error':
-      return text('Ошибка сборки');
+      return { title: 'Ошибка сборки', tone: 'error' };
     case 'invalid_input':
-      return text('Неверный формат кода');
+      return { title: 'Неверный формат кода', tone: 'error' };
     case 'board_error':
-      return text('Сбой оборудования');
-    case 'busy':
-      return text('Стенд был занят');
+      return { title: 'Сбой оборудования', tone: 'info' };
     case 'window_closed':
-      return text('Время для запуска истекло');
+      return { title: 'Время для запуска истекло', tone: 'info' };
+    case 'busy':
+      return { title: 'Стенд был занят', tone: 'info' };
+    case 'internal_error':
+      return { title: 'Сбой платформы', tone: 'info' };
     default:
-      return text('Сбой платформы');
+      return { title: 'Нет результата', tone: 'info' };
   }
 }

@@ -22,8 +22,8 @@ function tomskDateKey(value: Date): string {
 }
 
 // Календарь хранит именно день Томска, в виде даты с полуночью UTC.
-export function getTomskToday(): Date {
-  return new Date(`${tomskDateKey(new Date())}T00:00:00Z`);
+export function getTomskToday(now: number): Date {
+  return new Date(`${tomskDateKey(new Date(now))}T00:00:00Z`);
 }
 
 export function toDateKey(date: Date): string {
@@ -34,6 +34,7 @@ export function formatBookingDate(date: Date): string {
   return date.toLocaleDateString('ru-RU', {
     day: 'numeric',
     month: 'long',
+    year: 'numeric',
     timeZone: 'UTC',
   });
 }
