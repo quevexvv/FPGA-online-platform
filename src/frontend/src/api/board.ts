@@ -9,7 +9,7 @@ function isNullableDate(value: unknown): boolean {
   return value === null || isDate(value);
 }
 
-function isBooking(value: Booking): boolean {
+export function isBooking(value: Booking): boolean {
   return (
     typeof value?.mine === 'boolean' &&
     (value.mine

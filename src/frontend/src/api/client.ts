@@ -79,6 +79,7 @@ interface RequestOptions {
   body?: unknown;
   withCsrf?: boolean;
   responseType?: 'json' | 'source';
+  timeoutMs?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -168,7 +169,10 @@ async function sendRequest<T>(
 
   const controller = new AbortController();
 
-  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = window.setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
 
   try {
     const response = await fetch(`${API_BASE}${path}`, {
