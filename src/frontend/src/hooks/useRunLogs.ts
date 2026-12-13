@@ -28,7 +28,7 @@ export interface RunLogsView {
 }
 
 // Опрос журналов не блокирует обновление статуса и результатов проверки.
-export function useRunLogs(run: RunStatus | null): RunLogsView {
+export function useRunLogs(run: RunStatus | null, readLogs = getSubmissionLogs): RunLogsView {
   const submissionId = run?.submission_id ?? null;
   const runId = run?.run_id ?? null;
   const isActive = run?.state === 'queued' || run?.state === 'running';
@@ -47,7 +47,7 @@ export function useRunLogs(run: RunStatus | null): RunLogsView {
     const poll = async () => {
       if (!isCurrent()) return;
       try {
-        const logs = await getSubmissionLogs(submissionId);
+        const logs = await readLogs(submissionId);
         if (!isCurrent()) return;
         // /logs возвращает последнюю проверку отправки. Не смешиваем разные run_id.
         if (logs.run_id !== runId) {
@@ -84,7 +84,7 @@ export function useRunLogs(run: RunStatus | null): RunLogsView {
       stopped = true;
       window.clearTimeout(timerId);
     };
-  }, [submissionId, runId, delay, reloadCount]);
+  }, [submissionId, runId, delay, reloadCount, readLogs]);
 
   const current =
     state.submissionId === submissionId && state.runId === runId

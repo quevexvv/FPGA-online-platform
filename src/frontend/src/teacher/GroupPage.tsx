@@ -131,10 +131,22 @@ function Results({
                   return (
                     <td key={lab.lab_id}>
                       {row ? (
-                        <span className={design.mark}>
-                          <StatusBadge status={row.status} />
-                          <span className={s.muted}>Попыток — {row.attempts}</span>
-                        </span>
+                        <Link
+                          className={s.link}
+                          to={
+                            '/teacher/groups/' +
+                            id +
+                            '/students/' +
+                            person.id +
+                            '?view=progress&lab=' +
+                            lab.lab_id
+                          }
+                        >
+                          <span className={design.mark}>
+                            <StatusBadge status={row.status} />
+                            <span className={s.muted}>Попыток — {row.attempts}</span>
+                          </span>
+                        </Link>
                       ) : (
                         <span title="Нет данных">—</span>
                       )}

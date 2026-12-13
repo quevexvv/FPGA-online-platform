@@ -1,7 +1,11 @@
 import { useCallback } from 'react';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { Button, makeStyles, ProgressBar, tokens } from '@fluentui/react-components';
-import { ArrowClockwise20Regular } from '@fluentui/react-icons';
+import {
+  ArrowClockwise20Regular,
+  ChevronDown20Regular,
+  ChevronUp20Regular,
+} from '@fluentui/react-icons';
 import { ApiError } from '@/api/client';
 import { getStudentProgress, type StudentProgress } from '@/api/teacherGroups';
 import { collect, useLoad } from './data';
@@ -9,6 +13,7 @@ import { Back, LoadState } from './Shared';
 import { loadRoster } from './queries';
 import { StudentAvatar } from './GroupDirectory';
 import { useTeacherStyles } from './styles';
+import { StudentResults } from './StudentResults';
 
 const useStyles = makeStyles({
   identity: {
@@ -74,6 +79,8 @@ function Summary({ labs }: { labs: StudentProgress[] }) {
 
 export default function StudentPage() {
   const { groupId = '', studentId = '' } = useParams();
+  const [params, setParams] = useSearchParams();
+  const expanded = params.get('view') === 'progress' || params.has('lab') || params.has('page');
   const s = useTeacherStyles();
   const d = useStyles();
   const query = useCallback(async () => {
@@ -121,11 +128,23 @@ export default function StudentPage() {
                   <p className={s.muted}>Группа {data.group.name}</p>
                 </div>
               </div>
+              <Button
+                appearance="primary"
+                iconPosition="after"
+                icon={expanded ? <ChevronUp20Regular /> : <ChevronDown20Regular />}
+                aria-expanded={expanded}
+                onClick={() => setParams(expanded ? {} : { view: 'progress' })}
+              >
+                Успеваемость
+              </Button>
             </div>
             {progress.data ? <Summary labs={progress.data} /> : <LoadState {...progress} />}
           </>
         )}
       </section>
+      {data && expanded && progress.data && (
+        <StudentResults groupId={groupId} studentId={studentId} labs={progress.data} />
+      )}
     </div>
   );
 }

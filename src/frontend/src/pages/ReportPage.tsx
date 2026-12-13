@@ -1,3 +1,5 @@
+import type { SubmissionDetail, RunStatus } from '@/types';
+import type { RunLogsView } from '@/hooks/useRunLogs';
 import React, { useState } from 'react';
 import {
   Button,
@@ -145,10 +147,6 @@ export const ReportPage: React.FC = () => {
   // Тот же хук, что в рабочем пространстве: если проверка ещё идёт, отчёт обновится сам
   const { run, isConnectionLost, error: runError } = useRunStatus(submissionId ?? null);
   const logsState = useRunLogs(run);
-  const [tab, setTab] = useState<ReportTab>('report');
-  // Выбранный тест. Пока не выбран, показываем первый непройденный
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-
   if (isNotFound) {
     return (
       <div className={styles.stateMessage}>
@@ -175,6 +173,53 @@ export const ReportPage: React.FC = () => {
     );
   }
 
+  return (
+    <ReportView
+      submission={submission}
+      run={run}
+      logsState={logsState}
+      isConnectionLost={isConnectionLost}
+      runError={runError}
+      historyUrl={historyUrl}
+      historyLabel="История"
+      labTitle={lab?.title}
+      time={formatDateTime(submission.created_at)}
+      codeHeader={<SourceDownload submission={submission} />}
+    />
+  );
+};
+
+interface ReportViewProps {
+  submission: Pick<SubmissionDetail, 'language' | 'source_code'>;
+  run: RunStatus | null;
+  logsState: RunLogsView;
+  isConnectionLost: boolean;
+  runError: string | null;
+  historyUrl: string;
+  historyLabel: string;
+  labTitle?: string;
+  time?: string;
+  codeHeader?: React.ReactNode;
+}
+
+// Каждый кабинет передаёт исходник и журналы из своего API.
+export function ReportView({
+  submission,
+  run,
+  logsState,
+  isConnectionLost,
+  runError,
+  historyUrl,
+  historyLabel,
+  labTitle,
+  time,
+  codeHeader,
+}: ReportViewProps) {
+  const styles = useStyles();
+  const [tab, setTab] = useState<ReportTab>('report');
+  // Выбранный тест. Пока не выбран, показываем первый непройденный
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+
   const tests = run?.state === 'finished' ? run.tests : [];
   const firstFailed = tests.findIndex((test) => !test.match);
   const testIndex = selectedIndex ?? (firstFailed === -1 ? 0 : firstFailed);
@@ -187,16 +232,16 @@ export const ReportPage: React.FC = () => {
           <ol className={styles.breadcrumbs}>
             <li>
               <Link to={historyUrl} className={styles.link}>
-                История
+                {historyLabel}
               </Link>
             </li>
             <li className={styles.crumbSeparator} aria-current="page">
-              {lab ? `${lab.title}: ` : ''}student_top.
+              {labTitle ? `${labTitle}: ` : ''}student_top.
               {submission.language === 'systemverilog' ? 'sv' : 'v'}
             </li>
           </ol>
         </nav>
-        <span>{formatDateTime(submission.created_at)}</span>
+        {time && <span>{time}</span>}
       </div>
 
       {isConnectionLost && (
@@ -262,7 +307,7 @@ export const ReportPage: React.FC = () => {
 
       {tab === 'code' && (
         <section className={mergeClasses(styles.card, styles.codeCard)} aria-label="Код попытки">
-          <SourceDownload submission={submission} />
+          {codeHeader}
           <CodeEditor
             initialValue={submission.source_code}
             ariaLabel="Код отправленного решения, только чтение"
@@ -272,4 +317,4 @@ export const ReportPage: React.FC = () => {
       )}
     </div>
   );
-};
+}
