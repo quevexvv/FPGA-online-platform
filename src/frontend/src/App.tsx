@@ -46,6 +46,8 @@ const ReportPage = lazy(() =>
   import('@/pages/ReportPage').then((module) => ({ default: module.ReportPage })),
 );
 
+const TeacherRoutes = lazy(() => import('@/teacher/TeacherRoutes'));
+
 const useStyles = makeStyles({
   appContainer: {
     width: '100vw',
@@ -159,20 +161,24 @@ export const App: React.FC = () => {
           <main style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
             {/* Какую страницу показать, решает адрес в браузере.
                 Пока загружается файл страницы, Suspense показывает индикатор */}
-            <PageBoundary key={pathname}>
+            <PageBoundary key={user.id + '/' + user.role + pathname}>
               <Suspense fallback={<Spinner className={styles.pageSpinner} label="Загрузка..." />}>
-                <Routes>
-                  <Route path="/" element={<Navigate to="/labs" replace />} />
-                  <Route path="/labs" element={<LabsPage />} />
-                  <Route path="/labs/:labId" element={<LabTaskPage />} />
-                  <Route path="/workspace" element={<WorkspacePage />} />
-                  <Route path="/workspace/:labId" element={<WorkspacePage />} />
-                  <Route path="/booking" element={<BookingPage />} />
-                  <Route path="/history" element={<HistoryPage />} />
-                  <Route path="/history/:submissionId" element={<ReportPage />} />
-                  {/* Любой неизвестный адрес ведёт к списку лабораторных */}
-                  <Route path="*" element={<Navigate to="/labs" replace />} />
-                </Routes>
+                {user.role === 'teacher' ? (
+                  <TeacherRoutes />
+                ) : (
+                  <Routes>
+                    <Route path="/" element={<Navigate to="/labs" replace />} />
+                    <Route path="/labs" element={<LabsPage />} />
+                    <Route path="/labs/:labId" element={<LabTaskPage />} />
+                    <Route path="/workspace" element={<WorkspacePage />} />
+                    <Route path="/workspace/:labId" element={<WorkspacePage />} />
+                    <Route path="/booking" element={<BookingPage />} />
+                    <Route path="/history" element={<HistoryPage />} />
+                    <Route path="/history/:submissionId" element={<ReportPage />} />
+                    {/* Любой неизвестный адрес ведёт к списку лабораторных */}
+                    <Route path="*" element={<Navigate to="/labs" replace />} />
+                  </Routes>
+                )}
               </Suspense>
             </PageBoundary>
           </main>

@@ -208,9 +208,9 @@ export const ProfileDialog: React.FC<ProfileDialogProps> = ({ user, disabled }) 
         >
           <span className={styles.userInfo}>
             <span className={styles.userText}>{user.full_name}</span>
-            {(user.group || canEdit) && (
-              <span className={styles.groupText}>{user.group ?? 'Группа не указана'}</span>
-            )}
+            <span className={styles.groupText}>
+              {canEdit ? (user.group ?? 'Группа не указана') : 'Преподаватель'}
+            </span>
           </span>
           <ChevronDown16Regular className={styles.chevron} aria-hidden="true" />
         </Button>
@@ -247,12 +247,6 @@ export const ProfileDialog: React.FC<ProfileDialogProps> = ({ user, disabled }) 
                   <dt className={styles.detailLabel}>Роль</dt>
                   <dd className={styles.detailValue}>{canEdit ? 'Студент' : 'Преподаватель'}</dd>
                 </div>
-                {!canEdit && user.group && (
-                  <div>
-                    <dt className={styles.detailLabel}>Учебная группа</dt>
-                    <dd className={styles.detailValue}>{user.group}</dd>
-                  </div>
-                )}
               </dl>
               {canEdit && (
                 <div className={styles.groupSection}>

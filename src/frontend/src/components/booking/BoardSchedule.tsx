@@ -106,9 +106,17 @@ function ScheduleRows({ day }: { day: string }) {
 }
 
 // Занятые интервалы доступны отдельно от карточек со свободным временем.
-export function BoardSchedule({ today, bookingId }: { today: string; bookingId?: string }) {
+export function BoardSchedule({
+  today,
+  bookingId,
+  readOnly = false,
+}: {
+  today: string;
+  bookingId?: string;
+  readOnly?: boolean;
+}) {
   const styles = useStyles();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(readOnly);
   const [selected, setSelected] = useState<string | null>(null);
   const day = selected && selected >= today ? selected : today;
   const id = useId();
@@ -147,8 +155,9 @@ export function BoardSchedule({ today, bookingId }: { today: string; bookingId?:
             </div>
             <ScheduleRows key={day + '/' + (bookingId ?? '')} day={day} />
             <p className={styles.note}>
-              Здесь показаны брони. Доступное время для выбранной работы указано в разделе
-              бронирования.
+              {readOnly
+                ? 'Время указано по Томску. Расписание доступно только для просмотра.'
+                : 'Здесь показаны брони. Доступное время для выбранной работы указано в разделе бронирования.'}
             </p>
           </>
         )}
