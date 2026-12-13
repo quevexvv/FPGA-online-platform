@@ -1,3 +1,5 @@
+import { Link, useNavigate } from 'react-router';
+import { Add20Regular } from '@fluentui/react-icons';
 import { useState } from 'react';
 import { Button, Input, Select } from '@fluentui/react-components';
 import { ArrowClockwise20Regular, Search20Regular } from '@fluentui/react-icons';
@@ -13,6 +15,7 @@ import { useTeacherStyles } from './styles';
 export function TeacherLabs() {
   const s = useTeacherStyles();
   const labs = useLoad(loadLabList);
+  const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const rows = labs.data?.filter(
@@ -33,6 +36,13 @@ export function TeacherLabs() {
           <div className={s.row}>
             <Button appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={labs.retry}>
               Обновить
+            </Button>
+            <Button
+              appearance="primary"
+              icon={<Add20Regular />}
+              onClick={() => navigate('/teacher/labs/new')}
+            >
+              Создать лабораторную
             </Button>
           </div>
         </div>
@@ -83,7 +93,9 @@ export function TeacherLabs() {
                       return (
                         <tr key={lab.lab_id}>
                           <td>
-                            <strong>{lab.content.title}</strong>
+                            <Link className={s.link} to={'/teacher/labs/' + lab.lab_id}>
+                              {lab.content.title}
+                            </Link>
                           </td>
                           <td>
                             {lab.content.kind === 'sequential'
