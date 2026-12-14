@@ -1,0 +1,95 @@
+{
+  "run_id": "a8794958-90cb-43b1-b8d6-d542618bc919",
+  "mode": "mock",
+  "hardware_verified": false,
+  "state": "finished",
+  "result_status": "passed",
+  "summary": {
+    "planned": 3,
+    "executed": 3,
+    "passed": 3,
+    "failed": 0
+  },
+  "tests": [
+    {
+      "vector_index": 0,
+      "din": "0x000",
+      "steps": 0,
+      "expected_dout": "0x00001",
+      "mask": "0x3ffff",
+      "dout": "0x00001",
+      "match": true
+    },
+    {
+      "vector_index": 1,
+      "din": "0x000",
+      "steps": 3,
+      "expected_dout": "0x00008",
+      "mask": "0x3ffff",
+      "dout": "0x00008",
+      "match": true
+    },
+    {
+      "vector_index": 2,
+      "din": "0x001",
+      "steps": 1,
+      "expected_dout": "0x00004",
+      "mask": "0x3ffff",
+      "dout": "0x00004",
+      "match": true
+    }
+  ],
+  "samples": {
+    "run_id": "a8794958-90cb-43b1-b8d6-d542618bc919",
+    "items": [
+      {
+        "run_id": "a8794958-90cb-43b1-b8d6-d542618bc919",
+        "seq": 1,
+        "elapsed_us": null,
+        "vector_index": 0,
+        "step": 0,
+        "din": "0x000",
+        "dout": "0x00001"
+      },
+      {
+        "run_id": "a8794958-90cb-43b1-b8d6-d542618bc919",
+        "seq": 2,
+        "elapsed_us": null,
+        "vector_index": 1,
+        "step": 1,
+        "din": "0x000",
+        "dout": "0x00002"
+      },
+      {
+        "run_id": "a8794958-90cb-43b1-b8d6-d542618bc919",
+        "seq": 3,
+        "elapsed_us": null,
+        "vector_index": 1,
+        "step": 2,
+        "din": "0x000",
+        "dout": "0x00004"
+      },
+      {
+        "run_id": "a8794958-90cb-43b1-b8d6-d542618bc919",
+        "seq": 4,
+        "elapsed_us": null,
+        "vector_index": 1,
+        "step": 3,
+        "din": "0x000",
+        "dout": "0x00008"
+      },
+      {
+        "run_id": "a8794958-90cb-43b1-b8d6-d542618bc919",
+        "seq": 5,
+        "elapsed_us": null,
+        "vector_index": 2,
+        "step": 1,
+        "din": "0x001",
+        "dout": "0x00004"
+      }
+    ],
+    "next_after": 5,
+    "has_more": false,
+    "complete": true
+  }
+}
