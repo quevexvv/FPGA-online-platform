@@ -55,7 +55,17 @@ def test_trusted_roster_and_teacher_report(tmp_path):
         ).json()["id"]
         h = login("teacher")
         assert http.get(path + "/results").json()[0]["attempts"] == 1
-        assert http.get(path + f"/students/{s}/submissions").json()[0]["id"] == attempt
+        attempts = path + f"/students/{s}/submissions"
+        assert http.get(attempts).json()[0]["id"] == attempt
+        page = http.get(attempts + "?include_total=true").json()
+        assert page["total"] == 1
+        item = page["items"][0]
+        assert item["run_state"] == "queued" and item["language"] == "verilog"
+        assert not item["hardware_verified"] and not item["is_trial"]
+        assert http.get(attempts + "?include_total=true&offset=2").json() == {
+            "items": [], "total": 1
+        }
+        assert http.get(group + "/students").json()[0]["avatar_url"] is None
         assert http.get(group + f"/submissions/{attempt}").json()["run"]["state"] == "queued"
         report = group + f"/submissions/{attempt}"
         result = http.get(summary).json()[0]
