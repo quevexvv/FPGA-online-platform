@@ -11,6 +11,7 @@ from app.modules.groups.models import Assignment, Member, TeachingGroup
 from app.modules.labs.authoring import Teacher
 from app.modules.labs.models import Lab
 from app.modules.runs.models import Run
+from app.modules.runs.samples import After, PageSize, SamplePage, sample_page
 from app.modules.runs.schemas import PublicLogs
 from app.modules.runs.service import get_logs, get_run, utc
 from app.modules.submissions.models import Submission
@@ -184,6 +185,20 @@ def scoped_submission(db, user, group_id, submission_id):
     ):
         raise HTTPException(404, "Submission not found")
     return row
+
+
+@router.get("/{group_id}/submissions/{submission_id}/run/samples", response_model=SamplePage)
+def samples(
+    group_id: UUID,
+    submission_id: UUID,
+    run_id: UUID,
+    user: Teacher,
+    db: Db,
+    after: After = 0,
+    limit: PageSize = 200,
+):
+    row = scoped_submission(db, user, group_id, submission_id)
+    return sample_page(db, row.user_id, row.id, run_id, after, limit)
 
 
 @router.get("/{group_id}/submissions/{submission_id}/logs", response_model=PublicLogs)
