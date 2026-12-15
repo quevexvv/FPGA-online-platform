@@ -61,7 +61,7 @@ def students(group_id: UUID, user: Teacher, db: Db, limit: Limit = 50, offset: O
     return [
         dict(row)
         for row in db.execute(
-            select(User.id, User.full_name)
+            select(User.id, User.full_name, User.avatar_url)
             .join(Member, Member.student_id == User.id)
             .where(Member.group_id == group_id)
             .order_by(User.full_name, User.id)
@@ -113,7 +113,14 @@ def results(
     query = (
         select(User.id, User.full_name, func.count(Submission.id), func.max(Submission.created_at))
         .join(Member, Member.student_id == User.id)
-        .outerjoin(Submission, and_(Submission.user_id == User.id, Submission.lab_id == lab_id))
+        .outerjoin(
+            Submission,
+            and_(
+                Submission.user_id == User.id,
+                Submission.lab_id == lab_id,
+                Submission.is_trial.is_(False),
+            ),
+        )
         .where(Member.group_id == group_id)
         .group_by(User.id, User.full_name)
         .order_by(User.full_name, User.id)
@@ -128,6 +135,7 @@ def results(
             .where(
                 Submission.lab_id == lab_id,
                 Submission.user_id.in_([item[0] for item in page]),
+                Submission.is_trial.is_(False),
                 Run.mode == "hardware",
                 Run.result_snapshot["status"].as_string() == "passed",
                 Run.result_snapshot["hardware_verified"].as_boolean().is_(True),
@@ -159,20 +167,22 @@ def attempts(
     db: Db,
     limit: Limit = 50,
     offset: Offset = 0,
+    include_total: bool = False,
 ):
     require_assignment(db, user, group_id, lab_id)
     if db.get(Member, (group_id, student_id)) is None:
         raise HTTPException(404, "Student not found")
-    return [
-        dict(r)
-        for r in db.execute(
-            select(Submission.id, Submission.created_at)
-            .where(Submission.user_id == student_id, Submission.lab_id == lab_id)
-            .order_by(Submission.created_at.desc(), Submission.id.desc())
-            .offset(offset)
-            .limit(limit)
-        ).mappings()
-    ]
+    items = history(db, student_id, limit, offset, labs=[lab_id])
+    if not include_total:
+        return items
+    total = db.scalar(
+        select(func.count(Submission.id)).where(
+            Submission.user_id == student_id,
+            Submission.lab_id == lab_id,
+            Submission.is_trial.is_(False),
+        )
+    )
+    return SubmissionHistoryPage(items=items, total=total)
 
 
 def scoped_submission(db, user, group_id, submission_id):
@@ -180,6 +190,7 @@ def scoped_submission(db, user, group_id, submission_id):
     row = db.get(Submission, submission_id)
     if (
         row is None
+        or row.is_trial
         or not db.get(Member, (group_id, row.user_id))
         or not db.get(Assignment, (group_id, row.lab_id))
     ):
@@ -232,7 +243,9 @@ def student_history(
     assigned = select(Assignment.lab_id).where(Assignment.group_id == group_id)
     total = db.scalar(
         select(func.count(Submission.id)).where(
-            Submission.user_id == student_id, Submission.lab_id.in_(assigned)
+            Submission.user_id == student_id,
+            Submission.lab_id.in_(assigned),
+            Submission.is_trial.is_(False),
         )
     )
     items = history(db, student_id, limit, offset, labs=assigned)
@@ -247,7 +260,14 @@ def student_progress(
     query = (
         select(Lab.id, Lab.title, func.count(Submission.id), func.max(Submission.created_at))
         .join(Assignment, Assignment.lab_id == Lab.id)
-        .outerjoin(Submission, and_(Submission.lab_id == Lab.id, Submission.user_id == student_id))
+        .outerjoin(
+            Submission,
+            and_(
+                Submission.lab_id == Lab.id,
+                Submission.user_id == student_id,
+                Submission.is_trial.is_(False),
+            ),
+        )
         .where(Assignment.group_id == group_id)
         .group_by(Lab.id, Lab.title)
         .order_by(Lab.title, Lab.id)
@@ -262,6 +282,7 @@ def student_progress(
             .where(
                 Submission.user_id == student_id,
                 Submission.lab_id.in_([lab_id for lab_id, *_ in page]),
+                Submission.is_trial.is_(False),
                 Run.mode == "hardware",
                 Run.result_snapshot["status"].as_string() == "passed",
                 Run.result_snapshot["hardware_verified"].as_boolean().is_(True),
