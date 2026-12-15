@@ -28,7 +28,11 @@ def lock_board(db: Session):
 
 def progress(db: Session, user_id: UUID, now: datetime) -> list[Progress]:
     attempted = set(
-        db.scalars(select(Submission.lab_id).where(Submission.user_id == user_id).distinct())
+        db.scalars(
+            select(Submission.lab_id)
+            .where(Submission.user_id == user_id, Submission.is_trial.is_(False))
+            .distinct()
+        )
     )
     passed = set(
         db.scalars(
@@ -36,6 +40,7 @@ def progress(db: Session, user_id: UUID, now: datetime) -> list[Progress]:
             .join(Run, Run.submission_id == Submission.id)
             .where(
                 Submission.user_id == user_id,
+                Submission.is_trial.is_(False),
                 Run.mode == "hardware",
                 Run.result_snapshot["status"].as_string() == "passed",
                 Run.result_snapshot["hardware_verified"].as_boolean().is_(True),
@@ -130,6 +135,10 @@ def reserve(db, user_id, lab_id, interval: Interval, slot_id=None):
     lock_board(db)
     now = now_utc()
     rule = require_access(db, user_id, lab_id, now)
+    return reserve_interval(db, user_id, lab_id, interval, rule, now, slot_id)
+
+
+def reserve_interval(db, user_id, lab_id, interval, rule, now, slot_id=None):
     start, end = interval.starts_at, interval.ends_at
     if slot_id:
         day = start.astimezone(ZoneInfo("Asia/Tomsk")).date()
@@ -197,6 +206,10 @@ def for_submission(db, user_id, lab_id):
     lock_board(db)
     now = now_utc()
     require_access(db, user_id, lab_id, now)
+    return active_booking(db, user_id, lab_id, now)
+
+
+def active_booking(db, user_id, lab_id, now):
     row = db.scalar(
         select(Booking).where(
             *occupied(now),
