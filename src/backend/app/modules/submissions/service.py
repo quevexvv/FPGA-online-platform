@@ -20,15 +20,22 @@ def submit(db: Session, user: User, lab_id: UUID, data: SubmissionCreate) -> Sub
     if user.role != UserRole.student:
         raise HTTPException(status_code=403, detail="Only students can submit solutions")
     booking = for_submission(db, user.id, lab_id)
-    submission = repository.create(db, user.id, lab_id, data.source_code, data.language)
     authored = db.get(AuthoredLab, lab_id)
+    version = db.get(LabVersion, authored.active_id) if authored else None
+    return queue_solution(db, booking, data, version, trial=False)
+
+
+def queue_solution(db, booking, data: SubmissionCreate, version: LabVersion | None, *, trial: bool):
+    submission = repository.create(
+        db, booking.user_id, booking.lab_id, data.source_code, data.language
+    )
+    submission.is_trial = trial
     indices = ()
-    if authored:
-        version = db.get(LabVersion, authored.active_id)
+    if version:
         indices = tuple(i for i, v in enumerate(version.content["vectors"]) if v["is_public"])
     run = enqueue(db, submission.id, public_vector_indices=indices)
-    if authored:
-        db.add(RunVersion(run_id=run.id, version_id=authored.active_id))
+    if version:
+        db.add(RunVersion(run_id=run.id, version_id=version.id))
     db.add(RunBooking(run_id=run.id, booking_id=booking.id))
     db.commit()
     return submission
@@ -48,7 +55,7 @@ def get_submission(db: Session, user_id: UUID, submission_id: UUID) -> Submissio
 
 
 def history(
-    db: Session, user_id: UUID, limit: int, offset: int, *, labs: Select | None = None
+    db: Session, user_id: UUID, limit: int, offset: int, *, labs: Select | list[UUID] | None = None
 ) -> list[SubmissionHistoryItem]:
     latest = (
         select(Run.id)
@@ -59,26 +66,39 @@ def history(
         .scalar_subquery()
     )
     query = (
-        select(Submission.id, Submission.lab_id, Submission.created_at, Lab.title, Run)
+        select(
+            Submission.id,
+            Submission.lab_id,
+            Submission.created_at,
+            Submission.language,
+            Submission.is_trial,
+            Lab.title,
+            Run,
+        )
         .join(Lab, Lab.id == Submission.lab_id)
         .outerjoin(Run, Run.id == latest)
         .where(Submission.user_id == user_id)
     )
     if labs is not None:
-        query = query.where(Submission.lab_id.in_(labs))
+        query = query.where(Submission.lab_id.in_(labs), Submission.is_trial.is_(False))
     rows = db.execute(
         query.order_by(Submission.created_at.desc(), Submission.id.desc())
         .limit(limit)
         .offset(offset)
     )
     items = []
-    for submission_id, lab_id, created_at, title, run in rows:
+    for submission_id, lab_id, created_at, language, is_trial, title, run in rows:
         status = public_run(submission_id, run)
         items.append(
             SubmissionHistoryItem(
                 id=submission_id,
                 lab_id=lab_id,
                 lab_title=title,
+                language=language,
+                is_trial=is_trial,
+                run_id=status.run_id,
+                hardware_verified=status.hardware_verified,
+                error_code=status.error.code if status.error else None,
                 created_at=created_at,
                 run_state=status.state,
                 result_status=status.result_status,
