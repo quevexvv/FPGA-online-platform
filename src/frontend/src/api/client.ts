@@ -80,6 +80,7 @@ interface RequestOptions {
   withCsrf?: boolean;
   responseType?: 'json' | 'source';
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -168,6 +169,9 @@ async function sendRequest<T>(
   const requestBody = body === undefined ? undefined : JSON.stringify(body);
 
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (options.signal?.aborted) cancel();
+  else options.signal?.addEventListener('abort', cancel, { once: true });
 
   const timeoutId = window.setTimeout(
     () => controller.abort(),
@@ -223,6 +227,7 @@ async function sendRequest<T>(
     throw new ApiConnectionError('network');
   } finally {
     window.clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', cancel);
   }
 }
 

@@ -28,6 +28,9 @@ import { RunLog } from '@/components/workspace/RunLog';
 import { RunSteps } from '@/components/workspace/RunSteps';
 import { getStepStates } from '@/components/workspace/runProgress';
 import { FpgaBoard } from '@/components/board/FpgaBoard';
+import { PlaybackControls } from '@/components/board/PlaybackControls';
+import { RunFrameInfo } from '@/components/board/RunFrameInfo';
+import { useTestPlayback } from '@/hooks/useTestPlayback';
 import { TestPicker } from '@/components/board/TestPicker';
 import { boardStateFromTest, mismatchedLeds } from '@/components/board/boardLayout';
 import { LabDetail, RunTest, SubmissionDetail } from '@/types';
@@ -74,14 +77,14 @@ const useStyles = makeStyles({
   },
   // Кнопки тестов и подпись под платой, по центру, как и сама плата
   boardFooter: {
-    maxHeight: '36%',
+    maxHeight: '45%',
     overflowY: 'auto',
     flexShrink: 0,
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: '8px 16px',
+    gap: '4px 12px',
   },
   boardCaption: {
     margin: 0,
@@ -298,17 +301,9 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   const run = runStatus.run;
   const logsState = useRunLogs(run);
 
-  // Выбранный тест запоминаем вместе с id проверки: у новой проверки выбор сбросится сам
-  const [selectedTest, setSelectedTest] = useState<{ runId: string; index: number } | null>(null);
-  // Входы и выходы тестов известны только у завершённой проверки
   const finishedRunId = run?.state === 'finished' ? run.run_id : null;
-  const tests = run?.state === 'finished' ? run.tests : [];
-  // Пока ничего не выбрали, показываем первый несовпавший тест: он важнее всего
-  const firstFailed = tests.findIndex((test) => !test.match);
-  const defaultIndex = firstFailed === -1 ? 0 : firstFailed;
-  const testIndex =
-    selectedTest && selectedTest.runId === finishedRunId ? selectedTest.index : defaultIndex;
-  const test = tests[testIndex] ?? null;
+  const view = useTestPlayback(run);
+  const { tests, playback, frame, live } = view;
 
   // Запоминаем лабораторную, чтобы в следующий раз вкладка в шапке открыла её
   useEffect(() => {
@@ -407,6 +402,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
             selectedValue={tab}
             onTabSelect={(_, data) => {
               selection.playback.pause();
+              playback.pause();
               setTab(data.value as EditorTab);
             }}
           >
@@ -488,7 +484,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
           ) : (
             <FpgaBoard
               className={styles.board}
-              state={tab === 'code' && test ? boardStateFromTest(test) : null}
+              state={tab === 'code' && frame ? frame.state : null}
             />
           )}
           {tab === 'task' && !lab.open_examples.length && (
@@ -496,15 +492,23 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
               <p className={styles.boardCaption}>У задания нет открытых примеров</p>
             </div>
           )}
-          {/* Кнопки тестов появляются только после проверки, если есть открытые тесты */}
-          {tab === 'code' && finishedRunId && test && (
+          {tab === 'code' && (frame || view.error || view.missing) && (
             <div className={styles.boardFooter}>
-              <TestPicker
-                tests={tests}
-                selectedIndex={testIndex}
-                onSelect={(index) => setSelectedTest({ runId: finishedRunId, index })}
-              />
-              <p className={styles.boardCaption}>{testCaption(test)}</p>
+              {run?.mode === 'mock' && <span className={styles.boardCaption}>Без платы</span>}
+              {!live && tests.length > 0 && (
+                <TestPicker
+                  tests={tests}
+                  selectedIndex={frame?.row ?? -1}
+                  onSelect={view.selectTest}
+                />
+              )}
+              {!live && <PlaybackControls playback={playback} />}
+              <RunFrameInfo view={view} />
+              {!live && frame?.test && (
+                <p className={styles.boardCaption} aria-live="polite">
+                  {testCaption(frame.test)}
+                </p>
+              )}
             </div>
           )}
         </section>
@@ -533,7 +537,13 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
               <span>Отправка решений доступна только студентам</span>
             )}
             <div className={styles.steps}>
-              <RunSteps states={getStepStates(run)} />
+              {run?.mode === 'mock' ? (
+                <p className={styles.boardCaption}>
+                  Демонстрационная проверка без подключения платы
+                </p>
+              ) : (
+                <RunSteps states={getStepStates(run)} />
+              )}
             </div>
           </div>
 

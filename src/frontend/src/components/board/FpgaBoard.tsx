@@ -1,5 +1,6 @@
 import React from 'react';
 import { makeStyles, mergeClasses } from '@fluentui/react-components';
+import type { Reading } from './runFrames';
 import boardImage from '@/assets/fpga-board.svg';
 import {
   BOARD_HEIGHT,
@@ -30,13 +31,14 @@ const useStyles = makeStyles({
   },
 });
 
-type DisplayState = BoardState | ExpectedState | null;
+type DisplayState = BoardState | ExpectedState | Reading | null;
 
 // В эталоне серым отмечаем выходы без требования. В результате видны все измеренные биты.
 const Led: React.FC<{ led: LedPin; state: DisplayState }> = ({ led, state }) => {
   const unspecified = state?.dout === null && !isBitSet(state.mask, led.bit);
-  const isOn = !!state && !unspecified && isBitSet(state.dout ?? state.expected, led.bit);
-  const isMismatch = state?.dout != null && isLedMismatch(state, led);
+  const isOn =
+    !!state && !unspecified && isBitSet(state.dout === null ? state.expected : state.dout, led.bit);
+  const isMismatch = state?.dout != null && state.expected !== null && isLedMismatch(state, led);
   const colors = ledColors[led.color];
 
   let hint = led.name + ': ';
@@ -45,7 +47,8 @@ const Led: React.FC<{ led: LedPin; state: DisplayState }> = ({ led, state }) => 
   else if (state.dout === null) hint += isOn ? 'должен гореть' : 'должен быть погашен';
   else {
     hint += isOn ? 'горит' : 'не горит';
-    if (!isBitSet(state.mask, led.bit)) hint += ', не проверяется';
+    if (state.mask === null) hint += ', измерение без оценки';
+    else if (!isBitSet(state.mask, led.bit)) hint += ', не проверяется';
     else if (isMismatch) hint += isOn ? ', должен быть погашен' : ', должен гореть';
   }
 
@@ -151,6 +154,9 @@ function describeBoard(state: DisplayState): string {
       .join('. ');
   }
   const litLeds = leds.filter((led) => isBitSet(state.dout, led.bit)).map((led) => led.name);
+  if (state.expected === null) {
+    return `Измерение без оценки. Входы SW9–SW0: ${switchBits}. Горят: ${litLeds.join(', ') || 'ни один светодиод'}`;
+  }
   const mismatches = mismatchedLeds(state);
   return [
     `Переключатели SW9–SW0: ${switchBits}`,
