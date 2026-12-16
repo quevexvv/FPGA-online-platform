@@ -316,10 +316,10 @@ case "$stage_result" in
     *) finish_run internal_error programming stage_failed 'Could not run the UART readiness check' ;;
 esac
 publish_stage testing
-testing_started=${EPOCHREALTIME//[!0-9]/}
 replies=$work/uart-replies
 sample_args=()
 if (( trace_count )); then
+    testing_started=${EPOCHREALTIME:-}
     sample_args=("$output/samples" "$id" "$vectors")
 fi
 run_stage "$test_timeout" logs/test.log bash "$project/scripts/uart-job.sh" \
@@ -331,7 +331,13 @@ jq -cn --slurpfile vectors "$vectors" --rawfile replies "$replies" \
     finish_run internal_error testing observation_read_failed 'Cannot read UART observations'
 compare_observations "$report"
 if (( trace_count )); then
-    testing_us=$(( ${EPOCHREALTIME//[!0-9]/} - testing_started ))
+    testing_finished=${EPOCHREALTIME:-}
+    testing_us=null
+    # Bash before 5.0 has no EPOCHREALTIME. The decimal separator depends on the locale.
+    timestamp_pattern='^[0-9]{1,10}[.,][0-9]{6}$'
+    if [[ $testing_started =~ $timestamp_pattern && $testing_finished =~ $timestamp_pattern ]]; then
+        testing_us=$(( 10#${testing_finished//[.,]/} - 10#${testing_started//[.,]/} ))
+    fi
     # Keep whole-stage timing separate from samples of the public prefix.
     # shellcheck disable=SC2016
     write_run_json "$output/testing.json" --arg id "$id" --argjson us "$testing_us" \

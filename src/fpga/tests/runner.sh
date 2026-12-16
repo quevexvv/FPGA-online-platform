@@ -523,13 +523,15 @@ FRAMES
 done
 echo 'PASS: published sets execute with a pinned snapshot and fixture stages'
 
-for scenario in passed mismatch partial blocked disabled; do
+echo 'unset EPOCHREALTIME' > "$root/no-clock.bash"
+for scenario in passed mismatch partial blocked disabled no-clock; do
     case "$scenario" in
         passed) suffix=41 ;;
         mismatch) suffix=42 ;;
         partial) suffix=43 ;;
         blocked) suffix=44 ;;
         disabled) suffix=45 ;;
+        no-clock) suffix=46 ;;
     esac
     id=aaaaaaaa-bbbb-cccc-dddd-0000000000$suffix
     output=$runs/$id/output
@@ -570,12 +572,22 @@ FRAMES
             version=lab-$first
             sed -i '9,12d;13s/1S0001/1S0003/' "$root/frames" ;;
     esac
-    run_with_peer "$root/frames" "$version"
-    if [[ $scenario != disabled ]]; then
+    if [[ $scenario == disabled || $scenario == no-clock ]]; then
+        BASH_ENV="$root/no-clock.bash" run_with_peer "$root/frames" "$version"
+    else
+        run_with_peer "$root/frames" "$version"
+    fi
+    if [[ $scenario == disabled ]]; then
+        [[ ! -e $output/testing.json ]]
+    elif [[ $scenario == no-clock || -z ${EPOCHREALTIME:-} ]]; then
+        jq -e --arg id "$id" '.run_id == $id and has("testing_us") and .testing_us == null' \
+            "$output/testing.json" >/dev/null
+    else
         jq -e --arg id "$id" '.run_id == $id and .testing_us > 0' "$output/testing.json" >/dev/null
     fi
     if grep -q '321ab' "$output/logs/test.log"; then exit 1; fi
     case "$scenario" in
+        no-clock) scenario=passed ;;
         blocked)
             check_result "$id" passed
             [[ ! -e $root/1.json ]]
