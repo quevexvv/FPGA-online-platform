@@ -12,7 +12,7 @@ interface SlotsState {
 }
 
 // При изменении дня или работы запрашиваем подходящие свободные интервалы.
-export function useBookingSlots(date: string, labId: string, minute: number) {
+export function useBookingSlots(date: string, labId: string | undefined, minute: number) {
   const [state, setState] = useState<SlotsState | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
   const [revision, setRevision] = useState(0);

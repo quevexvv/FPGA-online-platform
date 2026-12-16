@@ -14,7 +14,7 @@ import { Link, Navigate, useParams } from 'react-router';
 import { ApiConnectionError, ApiError } from '@/api/client';
 import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
 import { useAuth } from '@/auth/AuthContext';
-import { submitSolution } from '@/api/submissions';
+import { submitSolution, submitTrial } from '@/api/submissions';
 import { useCodeDraft } from '@/hooks/useCodeDraft';
 import { ExpectedBoard, OpenExamples } from '@/components/labs/OpenExamples';
 import { useExamplePlayback } from '@/hooks/useExamplePlayback';
@@ -254,23 +254,49 @@ function testCaption(test: RunTest): string {
   return `din = ${test.din}, ${result}`;
 }
 
+export type WorkspaceLab = Pick<
+  LabDetail,
+  | 'id'
+  | 'kind'
+  | 'title'
+  | 'statement'
+  | 'template'
+  | 'interface_description'
+  | 'open_examples'
+  | 'is_locked'
+  | 'blocked_reason'
+>;
+
 interface WorkspaceContentProps {
-  lab: LabDetail;
+  lab: WorkspaceLab;
+  trial?: {
+    versionId: string;
+    available: boolean;
+    onPending: (value: boolean) => void;
+    refreshBooking: () => void;
+  };
   userId: string;
   // Последнее отправленное решение, если оно есть: с него и продолжаем
   lastSubmission: SubmissionDetail | null;
 }
 
 // Рабочее пространство для уже загруженной лабораторной
-const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSubmission }) => {
+export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
+  lab,
+  userId,
+  lastSubmission,
+  trial,
+}) => {
   const styles = useStyles();
   const [tab, setTab] = useState<EditorTab>('code');
   const selection = useExamplePlayback(lab.kind, lab.open_examples);
-  const draftKey = `workspace:draft:${userId}:${lab.id}`;
-  const uncertainKey = `workspace:uncertain:${userId}:${lab.id}`;
+  const scope = userId + ':' + lab.id + (trial ? ':trial:' + trial.versionId : '');
+  const draftKey = 'workspace:draft:' + scope;
+  const uncertainKey = 'workspace:uncertain:' + scope;
+  const historyUrl = trial ? '/teacher/history' : '/history';
 
   const { user } = useAuth();
-  const canSubmit = user?.role === 'student';
+  const canSubmit = user?.role === (trial ? 'teacher' : 'student');
   const { draft, initialCode, conflict, warning, save, reload, clearSubmitted } = useCodeDraft(
     draftKey,
     {
@@ -296,7 +322,15 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
       : null,
   );
   // Последняя отправка: за её проверкой и следим
-  const [submissionId, setSubmissionId] = useState<string | null>(lastSubmission?.id ?? null);
+  const lastTrialKey = 'workspace:trial:' + scope;
+  const [submissionId, setSubmissionId] = useState<string | null>(() => {
+    if (!trial) return lastSubmission?.id ?? null;
+    try {
+      return sessionStorage.getItem(lastTrialKey);
+    } catch {
+      return null;
+    }
+  });
   const runStatus = useRunStatus(submissionId);
   const run = runStatus.run;
   const logsState = useRunLogs(run);
@@ -305,10 +339,10 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   const view = useTestPlayback(run);
   const { tests, playback, frame, live } = view;
 
-  // Запоминаем лабораторную, чтобы в следующий раз вкладка в шапке открыла её
+  const isTrial = !!trial;
   useEffect(() => {
-    saveLastLabId(userId, lab.id);
-  }, [userId, lab.id]);
+    if (!isTrial) saveLastLabId(userId, lab.id);
+  }, [userId, lab.id, isTrial]);
 
   const handleCodeChange = (value: string) => {
     save({ code: value });
@@ -321,7 +355,15 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
   };
 
   const handleSubmit = async () => {
-    if (!canSubmit || conflict || lab.is_locked || isSubmitting || !code.trim()) return;
+    if (
+      !canSubmit ||
+      trial?.available === false ||
+      conflict ||
+      lab.is_locked ||
+      isSubmitting ||
+      !code.trim()
+    )
+      return;
     if (
       submissionUncertain &&
       !window.confirm(
@@ -331,7 +373,8 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
       return;
     // Сохраняем текущий код до сетевого запроса. При ошибке черновик не удаляем.
     if (!save({})) return;
-    setSubmissionId(null);
+    if (!trial) setSubmissionId(null);
+    trial?.onPending(true);
     // Если вкладку обновят до ответа, исход запроса тоже останется неопределённым.
     saveUncertainSubmission(uncertainKey, true);
     setSubmissionUncertain(false);
@@ -339,7 +382,9 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
     setSubmitMessage(null);
     setSubmitError(null);
     try {
-      const submission = await submitSolution(lab.id, code, language);
+      const submission = trial
+        ? await submitTrial(lab.id, trial.versionId, code, language)
+        : await submitSolution(lab.id, code, language);
       if (
         !submission ||
         typeof submission.id !== 'string' ||
@@ -348,7 +393,15 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
         throw new ApiConnectionError('invalid-response');
       }
       saveUncertainSubmission(uncertainKey, false);
-      clearSubmitted(draft);
+      if (trial) {
+        // Черновик пробы хранится отдельно для каждой версии. Источник отчёта всегда сервер.
+        try {
+          sessionStorage.setItem(lastTrialKey, submission.id);
+        } catch {
+          /* История доступна и без кеша. */
+        }
+        trial.refreshBooking();
+      } else clearSubmitted(draft);
       // Время от сервера в UTC, показываем в часовом поясе пользователя
       const time = new Date(submission.created_at).toLocaleTimeString('ru-RU', {
         hour: '2-digit',
@@ -357,9 +410,31 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
       setSubmitMessage(`Решение отправлено в ${time}`);
       setSubmissionId(submission.id);
     } catch (err) {
-      const uncertain = isMutationOutcomeUnknown(err);
+      const catalogError =
+        trial &&
+        err instanceof ApiError &&
+        err.status === 503 &&
+        (err.message === 'Test catalog is not configured' ||
+          err.message === 'Test catalog unavailable or inconsistent');
+      const uncertain = !catalogError && isMutationOutcomeUnknown(err);
       saveUncertainSubmission(uncertainKey, uncertain);
-      if (uncertain) {
+      if (catalogError) {
+        setSubmitError('Каталог тестов недоступен. Обратитесь к администратору стенда.');
+      } else if (trial && err instanceof ApiError && err.status === 409) {
+        trial.refreshBooking();
+        setSubmitError(
+          err.message === 'Active booking required'
+            ? 'Нужна действующая бронь этой работы. Откройте раздел «Стенд».'
+            : 'Версия лабораторной изменилась. Скопируйте код и заново откройте пробный запуск.',
+        );
+      } else if (
+        trial &&
+        err instanceof ApiError &&
+        err.status === 422 &&
+        err.message === 'At least one test vector is required'
+      ) {
+        setSubmitError('Добавьте и сохраните хотя бы один тест.');
+      } else if (uncertain) {
         setSubmissionUncertain(true);
         setSubmitError(
           `${describeApiError(err, 'Не удалось получить ответ')}. Решение могло сохраниться. Перед повторной отправкой проверьте историю.`,
@@ -388,6 +463,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
         setSubmitError(describeApiError(err, 'Не удалось отправить решение. Попробуйте ещё раз'));
       }
     } finally {
+      trial?.onPending(false);
       setIsSubmitting(false);
     }
   };
@@ -525,13 +601,21 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
                 size="large"
                 icon={<Play20Filled />}
                 onClick={handleSubmit}
-                disabled={conflict || lab.is_locked || isSubmitting || code.trim() === ''}
+                disabled={
+                  trial?.available === false ||
+                  conflict ||
+                  lab.is_locked ||
+                  isSubmitting ||
+                  code.trim() === ''
+                }
               >
                 {isSubmitting
                   ? 'Отправляем...'
                   : submissionUncertain
                     ? 'Повторить отправку'
-                    : 'Отправить на проверку'}
+                    : trial
+                      ? 'Запустить пробу'
+                      : 'Отправить на проверку'}
               </Button>
             ) : (
               <span>Отправка решений доступна только студентам</span>
@@ -564,7 +648,9 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
                   ? 'Отправка недоступна'
                   : conflict
                     ? 'Выберите версию черновика'
-                    : 'Напишите решение и нажмите «Отправить на проверку»'
+                    : trial
+                      ? 'Напишите решение и нажмите «Запустить пробу». Результат не влияет на успеваемость.'
+                      : 'Напишите решение и нажмите «Отправить на проверку»'
             }
             submitError={submitError}
             isConnectionLost={runStatus.isConnectionLost}
@@ -573,13 +659,17 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
             // Когда проверка закончилась, из терминала можно перейти к полному отчёту
             action={
               submissionUncertain ? (
-                <Link to="/history" className={styles.reportLink}>
+                <Link to={historyUrl} className={styles.reportLink}>
                   К истории →
                 </Link>
               ) : (
                 finishedRunId &&
                 submissionId && (
-                  <Link to={`/history/${submissionId}`} className={styles.reportLink}>
+                  <Link
+                    to={historyUrl + '/' + submissionId}
+                    state={{ title: lab.title }}
+                    className={styles.reportLink}
+                  >
                     Полный отчёт →
                   </Link>
                 )

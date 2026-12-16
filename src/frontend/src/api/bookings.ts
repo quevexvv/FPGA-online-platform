@@ -24,8 +24,10 @@ export async function getBookingLabs(): Promise<BookingLab[]> {
 }
 
 // Свободные интервалы за календарный день по Томску с учётом правил работы
-export async function getBookingSlots(date: string, labId: string): Promise<BookingSlot[]> {
-  const params = new URLSearchParams({ date, lab_id: labId });
+export async function getBookingSlots(date: string, labId?: string): Promise<BookingSlot[]> {
+  const params = new URLSearchParams({ date });
+  // Проба возможна до публикации. Ученический фильтр lab_id здесь неприменим.
+  if (labId !== undefined) params.set('lab_id', labId);
   const slots = await apiRequest<BookingSlot[]>(`/bookings/slots?${params}`);
   if (
     !Array.isArray(slots) ||
@@ -143,9 +145,18 @@ export async function reserveLabInterval(
   labId: string,
   interval: BookingInterval,
 ): Promise<OwnBooking> {
+  return reserveInterval('/labs/' + encodeURIComponent(labId) + '/bookings', labId, interval);
+}
+
+export function reserveTrial(data: BookingCreate) {
+  const path = '/teacher/labs/' + encodeURIComponent(data.lab_id) + '/trial-bookings';
+  return reserveInterval(path, data.lab_id, data);
+}
+
+async function reserveInterval(path: string, labId: string, interval: BookingInterval) {
   const { starts_at, ends_at } = interval;
   const booking = requireOwnBooking(
-    await apiRequest<Booking>('/labs/' + encodeURIComponent(labId) + '/bookings', {
+    await apiRequest<Booking>(path, {
       method: 'POST',
       withCsrf: true,
       body: { starts_at, ends_at },

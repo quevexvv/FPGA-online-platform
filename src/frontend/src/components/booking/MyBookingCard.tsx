@@ -80,6 +80,7 @@ interface MyBookingCardProps {
   now: number | null;
   booking: OwnBooking;
   labTitle: string | undefined;
+  trial?: boolean;
   disabled: boolean;
   onChanged: (booking: OwnBooking) => void;
   onError: (message: string) => void;
@@ -89,6 +90,7 @@ export const MyBookingCard: React.FC<MyBookingCardProps> = ({
   booking,
   now,
   labTitle,
+  trial,
   disabled,
   onChanged,
   onError,
@@ -172,7 +174,7 @@ export const MyBookingCard: React.FC<MyBookingCardProps> = ({
             {action === 'check-in' ? 'Подтверждаем...' : 'Подтвердить присутствие'}
           </Button>
         )}
-        {now !== null && active && !hasEnded && (
+        {!trial && now !== null && active && !hasEnded && (
           <Button
             appearance="primary"
             disabled={busy}

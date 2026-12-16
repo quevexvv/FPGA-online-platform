@@ -196,6 +196,11 @@ export interface BoardStatus {
 }
 
 export interface HistoryItem extends SubmissionSummary {
+  language: SubmissionLanguage;
+  is_trial: boolean;
+  run_id: string | null;
+  hardware_verified: boolean;
+  error_code: RunResult | null;
   lab_title: string;
   run_state: RunState;
   result_status: RunResult | null;

@@ -138,7 +138,7 @@ export function resultStats(run: RunStatus | null): ResultStat[] {
   return stats;
 }
 
-// В списке нет отдельных векторов и подтверждения запуска на реальной плате.
+// Итог попытки показываем отдельно от признака проверки на плате.
 export function shortResult(item: HistoryItem): Pick<ResultText, 'tone' | 'title'> {
   if (item.run_state === 'not_started') return { title: 'Не запускалась', tone: 'info' };
   if (item.run_state === 'queued') return { title: 'В очереди', tone: 'pending' };
