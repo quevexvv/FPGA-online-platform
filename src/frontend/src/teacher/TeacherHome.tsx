@@ -1,6 +1,8 @@
 import { Link, useNavigate } from 'react-router';
 import { Add20Regular } from '@fluentui/react-icons';
 import { useState } from 'react';
+import { useCurrentBooking } from '@/hooks/useCurrentBooking';
+import { TrialBooking } from './TrialBooking';
 import { Button, Input, Select } from '@fluentui/react-components';
 import { ArrowClockwise20Regular, Search20Regular } from '@fluentui/react-icons';
 import { useBoardStatus, useServerNow } from '@/hooks/useBoardStatus';
@@ -123,6 +125,7 @@ export function TeacherLabs() {
 export function TeacherBoard() {
   const s = useTeacherStyles();
   const board = useBoardStatus();
+  const own = useCurrentBooking();
   const now = useServerNow(board.clock);
   return (
     <div className={s.page}>
@@ -133,12 +136,17 @@ export function TeacherBoard() {
         isRefreshing={board.isRefreshing}
         onRetry={board.refresh}
       />
+      <TrialBooking own={own} now={now} refresh={board.refresh} />
       <section className={s.card}>
-        <h1 className={s.title}>Расписание стенда</h1>
+        <h2 className={s.heading}>Расписание стенда</h2>
         {now === null ? (
           <p className={s.muted}>Ожидаем время сервера.</p>
         ) : (
-          <BoardSchedule today={toDateKey(getTomskToday(now))} readOnly />
+          <BoardSchedule
+            today={toDateKey(getTomskToday(now))}
+            bookingId={own.booking?.booking_id}
+            readOnly
+          />
         )}
       </section>
     </div>

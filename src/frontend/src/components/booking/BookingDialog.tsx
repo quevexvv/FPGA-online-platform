@@ -18,7 +18,7 @@ import {
 import { Dismiss24Regular } from '@fluentui/react-icons';
 import { useBookingSlots } from '@/hooks/useBookingSlots';
 import { Booking, BookingCreate, BookingLab, OwnBooking } from '@/types';
-import { createBooking, getCurrentBooking } from '@/api/bookings';
+import { createBooking, getCurrentBooking, reserveTrial } from '@/api/bookings';
 import { ApiError, ApiConnectionError, getApiSessionVersion } from '@/api/client';
 import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
 import { labLockReason } from '@/components/labs/labLockReason';
@@ -138,7 +138,8 @@ function describeBookingError(error: unknown): string {
 }
 
 interface BookingDialogContentProps {
-  lab: BookingLab;
+  lab: Pick<BookingLab, 'lab_id' | 'min_minutes' | 'max_minutes'>;
+  trial?: boolean;
   now: number;
   initialSuggestion: BookingSuggestion | null;
   canBook: boolean;
@@ -151,6 +152,7 @@ interface BookingDialogContentProps {
 // При каждом открытии выбор даты и интервала начинается заново.
 const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
   lab,
+  trial,
   now,
   initialSuggestion,
   canBook,
@@ -177,12 +179,13 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
   );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const pending = useRef(false);
-  const { slots, error, retry } = useBookingSlots(
-    toDateKey(date),
-    lab.lab_id,
-    Math.ceil(now / 60000),
-  );
+  const {
+    slots: intervals,
+    error,
+    retry,
+  } = useBookingSlots(toDateKey(date), trial ? undefined : lab.lab_id, Math.ceil(now / 60000));
 
+  const slots = intervals?.filter((item) => getBookingBounds(item, lab.min_minutes)) ?? null;
   const selectedSlot = slots?.find((slot) => slot.slot_id === slotId) ?? null;
   const bounds = selectedSlot ? getBookingBounds(selectedSlot, lab.min_minutes) : null;
   const startTime = startInput ?? (bounds ? formatBookingTime(bounds.earliest) : '');
@@ -235,7 +238,7 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
     setSubmitError(null);
 
     try {
-      const booking = await createBooking(reservation);
+      const booking = await (trial ? reserveTrial(reservation) : createBooking(reservation));
       if (requestVersion !== getApiSessionVersion()) return;
       if (!matchesReservation(booking, reservation)) {
         throw new ApiConnectionError('invalid-response');
@@ -290,7 +293,7 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
           </DialogTrigger>
         }
       >
-        Бронирование стенда (Томск)
+        {trial ? 'Бронь для пробного запуска (Томск)' : 'Бронирование стенда (Томск)'}
       </DialogTitle>
 
       <DialogContent className={styles.content}>
@@ -431,7 +434,8 @@ const BookingDialogContent: React.FC<BookingDialogContentProps> = ({
 
 interface BookingDialogProps {
   open: boolean;
-  lab: BookingLab;
+  lab: Pick<BookingLab, 'lab_id' | 'min_minutes' | 'max_minutes'>;
+  trial?: boolean;
   now: number;
   initialSuggestion: BookingSuggestion | null;
   canBook: boolean;
@@ -443,6 +447,7 @@ interface BookingDialogProps {
 export const BookingDialog: React.FC<BookingDialogProps> = ({
   open,
   lab,
+  trial,
   now,
   initialSuggestion,
   canBook,
@@ -464,6 +469,7 @@ export const BookingDialog: React.FC<BookingDialogProps> = ({
         {open && (
           <BookingDialogContent
             lab={lab}
+            trial={trial}
             now={now}
             initialSuggestion={initialSuggestion}
             canBook={canBook}
