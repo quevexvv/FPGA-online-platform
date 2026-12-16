@@ -145,7 +145,23 @@ FPGA_RUN_CONFIG=/absolute/path/to/stand.json \
 bash deploy/stack.sh up --with-fpga
 ```
 
-Для своих работ задайте `FPGA_BINDINGS` с указанием [файла привязок](../src/backend/docs/fpga-package.md).
+Если `seed-demo` не выполнялась, укажите в `FPGA_BINDINGS` путь к
+[файлу привязок](../src/backend/docs/fpga-package.md). Для стенда только
+с работами из кабинета преподавателя достаточно файла
+`{"schema_version":1,"labs":{}}`. Версию такой работы воркер берёт
+из отправки. Для каждой публикации менять файл не требуется.
+
+Перед демонстрацией проверьте USB-Blaster и UART. На свободном стенде
+следующая команда должна вывести `free`.
+
+```bash
+FPGA_RUN_CONFIG=/absolute/path/to/stand.json src/fpga/bin/fpga-board-status
+```
+
+Для [пяти измерений ЛР2](../src/fpga/docs/lab2-samples.md) разрешите
+проверенную версию в `lab2_sample_sets` конфигурации стенда. Без неё
+сохраняются результаты обычной проверки. Если цепочка JTAG не отвечает,
+см. [диагностику стенда](../src/fpga/docs/demo-and-recovery.md).
 
 Скрипт собирает хостовые утилиты и запускает воркер в пользовательском
 systemd. Команда ожидает, пока воркер прочитает привязки и успешно обратится
