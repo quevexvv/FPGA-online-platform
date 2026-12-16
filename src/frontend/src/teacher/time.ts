@@ -3,7 +3,7 @@ import {
   toDateKey,
   formatBookingTime,
   tomskDayWindow,
-} from '@/components/booking/bookingTime';
+} from '../components/booking/bookingTime.ts';
 
 export function toLocalInput(iso: string | null) {
   if (!iso) return '';
