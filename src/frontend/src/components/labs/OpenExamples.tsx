@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useExamplePlayback, type ExampleSelection } from '@/hooks/useExamplePlayback';
+import { useSelectedRow } from '@/hooks/useSelectedRow';
+import { PlaybackControls } from '@/components/board/PlaybackControls';
 import { FpgaBoard } from '@/components/board/FpgaBoard';
-import { boardStateFromExample } from '@/components/board/boardLayout';
-import { ChevronLeft16Regular, ChevronRight16Regular } from '@fluentui/react-icons';
-import { Button, ToggleButton, makeStyles, tokens } from '@fluentui/react-components';
-import type { OpenExample } from '@/types';
+import { ToggleButton, makeStyles, tokens } from '@fluentui/react-components';
+import type { LabKind, OpenExample } from '@/types';
 
 const useStyles = makeStyles({
   section: { marginTop: '24px', minWidth: 0 },
@@ -17,6 +17,7 @@ const useStyles = makeStyles({
     fontSize: '13px',
     '& th, & td': {
       padding: '8px 8px 8px 0',
+      '@media (max-width: 860px)': { paddingRight: '5px', fontSize: '12px' },
       borderBottom: '1px solid ' + tokens.colorNeutralStroke2,
     },
     '& th:last-child, & td:last-child': { paddingRight: 0 },
@@ -30,12 +31,20 @@ const useStyles = makeStyles({
   },
   selected: { backgroundColor: tokens.colorBrandBackground2 },
   number: { minWidth: '32px' },
-  preview: { width: '100%', maxWidth: '460px', margin: '16px auto 0' },
+  preview: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    gap: '12px',
+    width: '100%',
+    maxWidth: '460px',
+    margin: '16px auto 0',
+  },
   caption: {
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'center',
-    gap: '8px',
+    flexWrap: 'wrap',
+    gap: '4px 12px',
     fontWeight: tokens.fontWeightSemibold,
     fontSize: '13px',
     textAlign: 'center',
@@ -44,38 +53,24 @@ const useStyles = makeStyles({
 });
 
 // В задании показываем эталон. Фактический выход появится в отчёте после запуска.
-interface ExampleSelection {
-  examples: OpenExample[];
-  index: number;
-  onSelect: (index: number) => void;
-}
-
 export function ExpectedBoard({
   examples,
-  index,
-  onSelect,
+  playback,
+  frame,
   className,
 }: ExampleSelection & { className?: string }) {
   const styles = useStyles();
-  const example = examples[index];
-  if (!example) return null;
-  const state = boardStateFromExample(example);
+  if (!frame) return null;
+  const { state, row, step } = frame;
+  const example = examples[row];
   return (
     <>
       <FpgaBoard className={className} state={state} />
       <div className={styles.caption}>
-        {examples.length > 1 && (
-          <Button
-            size="small"
-            appearance="subtle"
-            icon={<ChevronLeft16Regular />}
-            aria-label="Предыдущий пример"
-            disabled={index === 0}
-            onClick={() => onSelect(index - 1)}
-          />
-        )}
         <span aria-live="polite">
-          Ожидаемое состояние · Тест {example.vector_index + 1}
+          Эталон · Тест {example.vector_index + 1}
+          {example.steps > 0 && ` · Такт ${step} из ${example.steps}`}
+          {step !== example.steps && ' · Без оценки'}
           {state.mask !== 0x3ffff && (
             <>
               <br />
@@ -83,26 +78,16 @@ export function ExpectedBoard({
             </>
           )}
         </span>
-        {examples.length > 1 && (
-          <Button
-            size="small"
-            appearance="subtle"
-            icon={<ChevronRight16Regular />}
-            aria-label="Следующий пример"
-            disabled={index === examples.length - 1}
-            onClick={() => onSelect(index + 1)}
-          />
-        )}
+        <PlaybackControls playback={playback} />
       </div>
     </>
   );
 }
 
-export function LabExamples({ examples }: { examples: OpenExample[] }) {
+export function LabExamples({ kind, examples }: { kind: LabKind; examples: OpenExample[] }) {
   const styles = useStyles();
-  const [index, setIndex] = useState(0);
+  const selection = useExamplePlayback(kind, examples);
   if (!examples.length) return null;
-  const selection = { examples, index, onSelect: setIndex };
   return (
     <>
       <OpenExamples {...selection} />
@@ -113,13 +98,15 @@ export function LabExamples({ examples }: { examples: OpenExample[] }) {
   );
 }
 
-export function OpenExamples({ examples, index, onSelect }: ExampleSelection) {
+export function OpenExamples({ examples, playback, frame, selectRow }: ExampleSelection) {
+  const index = frame?.row ?? 0;
+  const table = useSelectedRow(index);
   const styles = useStyles();
   if (!examples.length) return null;
   return (
     <section className={styles.section}>
       <h2 className={styles.heading}>Открытые примеры</h2>
-      <div className={styles.wrap}>
+      <div ref={table} className={styles.wrap}>
         <table className={styles.table} aria-label="Открытые примеры">
           <thead>
             <tr>
@@ -141,7 +128,7 @@ export function OpenExamples({ examples, index, onSelect }: ExampleSelection) {
                     size="small"
                     checked={i === index}
                     aria-label={'Показать пример ' + (example.vector_index + 1)}
-                    onClick={() => onSelect(i)}
+                    onClick={() => selectRow(i)}
                   >
                     {example.vector_index + 1}
                   </ToggleButton>
@@ -163,7 +150,9 @@ export function OpenExamples({ examples, index, onSelect }: ExampleSelection) {
         </table>
       </div>
       <p className={styles.hint}>
-        Нажмите номер теста, чтобы увидеть пример на плате. Маска задаёт проверяемые биты выхода.
+        Выберите номер теста, чтобы увидеть ожидаемый выход. Маска задаёт проверяемые биты.
+        {playback.count > examples.length &&
+          ' При воспроизведении видны ещё два промежуточных такта ЛР2 без оценки.'}
       </p>
     </section>
   );

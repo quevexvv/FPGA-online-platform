@@ -86,6 +86,7 @@ export default function StudentReportPage() {
   return (
     <ReportView
       key={report.run.run_id}
+      groupId={groupId}
       submission={report}
       run={report.run}
       logsState={logs}

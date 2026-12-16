@@ -50,21 +50,21 @@ export function describeResult(run: RunStatus | null): ResultText {
       return {
         tone: 'success',
         title: 'Все проверки пройдены',
-        description: 'Решение верно на всех входных значениях.',
+        description: 'Результаты совпали с эталоном во всех выполненных тестах.',
       };
     case 'mismatch':
       // Открытые тесты прошли, значит, не прошли только скрытые
-      if (run.tests.every((test) => test.match)) {
+      if (run.tests.length > 0 && run.tests.every((test) => test.match)) {
         return {
           tone: 'warning',
-          title: 'Открытые примеры пройдены, но дополнительные проверки нет',
-          description: 'Решение работает не для всех входных значений.',
+          title: 'Не пройдены дополнительные проверки',
+          description: 'Во всех открытых тестах результаты совпали с эталоном.',
         };
       }
       return {
         tone: 'warning',
         title: 'Результат не совпал с ожидаемым',
-        description: `Сборка и прошивка прошли. ${firstMismatch(run)}`,
+        description: firstMismatch(run) || 'Для этой попытки нет открытых результатов.',
       };
     case 'build_error':
       return {

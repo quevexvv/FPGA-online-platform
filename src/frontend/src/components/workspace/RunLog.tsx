@@ -56,11 +56,14 @@ function buildLines(
           : 'Место в очереди — ' + run.queue_position,
     });
   } else {
-    // Пройденные шаги
-    const states = getStepStates(run);
-    steps.forEach((label, index) => {
-      if (states[index] === 'done') lines.push({ kind: 'info', text: `${label}: успешно` });
-    });
+    if (run.mode === 'mock') {
+      lines.push({ kind: 'status', text: 'Демонстрационная проверка без платы, не засчитывается' });
+    } else {
+      const states = getStepStates(run);
+      steps.forEach((label, index) => {
+        if (states[index] === 'done') lines.push({ kind: 'info', text: `${label}: успешно` });
+      });
+    }
 
     if (run.state === 'running' && run.stage) {
       const seconds = Math.round(run.elapsed_seconds);
@@ -88,12 +91,7 @@ function buildLines(
           text: `Тест ${test.vector_index + 1}: din = ${test.din}, получено ${test.dout}, ожидалось ${test.expected_dout}`,
         });
       }
-      if (run.mode === 'mock') {
-        lines.push({
-          kind: 'status',
-          text: 'Демонстрационная проверка без платы, не засчитывается',
-        });
-      } else if (run.hardware_verified) {
+      if (run.mode === 'hardware' && run.hardware_verified) {
         lines.push({ kind: 'info', text: 'Проверено на плате' });
       }
     }
