@@ -7,7 +7,6 @@ import {
   isId,
   nullableTimestamp,
   pageParams,
-  readTimestamp,
   requireList,
   type PageOptions,
 } from './teacherCommon';
@@ -20,7 +19,7 @@ export interface TeacherGroup {
 export interface GroupStudent {
   id: string;
   full_name: string;
-  avatar_url?: string | null;
+  avatar_url: string | null;
 }
 export interface GroupAssignment {
   lab_id: string;
@@ -39,10 +38,6 @@ export interface AssignmentResult extends Progress {
 export interface StudentProgress extends Progress {
   lab_id: string;
   title: string;
-}
-export interface StudentAttempt {
-  id: string;
-  created_at: string;
 }
 export interface StudentReport {
   id: string;
@@ -82,7 +77,15 @@ export async function listGroupStudents(
   const rows = requireList(
     await apiRequest<GroupStudent[]>(groupPath(groupId) + '/students?' + pageParams(options)),
   );
-  if (!rows.every((row) => isId(row?.id) && typeof row.full_name === 'string')) invalid();
+  if (
+    !rows.every(
+      (row) =>
+        isId(row?.id) &&
+        typeof row.full_name === 'string' &&
+        (row.avatar_url === null || typeof row.avatar_url === 'string'),
+    )
+  )
+    invalid();
   return rows;
 }
 
@@ -141,17 +144,18 @@ export async function getStudentAttempts(
   labId: string,
   studentId: string,
   options?: PageOptions,
-): Promise<StudentAttempt[]> {
+): Promise<HistoryPageData> {
+  const params = pageParams(options);
+  params.set('include_total', 'true');
   const url =
     assignmentPath(groupId, labId) +
     '/students/' +
     encodeURIComponent(studentId) +
     '/submissions?' +
-    pageParams(options);
-  return requireList(await apiRequest<StudentAttempt[]>(url)).map((row) => {
-    if (!isId(row?.id)) invalid();
-    return { ...row, created_at: readTimestamp(row.created_at) };
-  });
+    params;
+  const page = await groupHistory(url, params);
+  if (page.items.some((item) => item.lab_id !== labId)) invalid();
+  return page;
 }
 
 export async function getStudentHistory(
@@ -160,10 +164,16 @@ export async function getStudentHistory(
   options?: PageOptions,
 ): Promise<HistoryPageData> {
   const params = pageParams(options);
-  const page = await apiRequest<HistoryPageData>(
-    studentPath(groupId, studentId) + '/submissions?' + params,
+  return groupHistory(studentPath(groupId, studentId) + '/submissions?' + params, params);
+}
+
+async function groupHistory(url: string, params: URLSearchParams) {
+  const page = requireHistoryPage(
+    await apiRequest<HistoryPageData>(url),
+    Number(params.get('limit')),
   );
-  return requireHistoryPage(page, Number(params.get('limit')));
+  if (page.items.some((item) => item.is_trial)) invalid();
+  return page;
 }
 
 export async function getStudentReport(

@@ -97,6 +97,7 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onThemeToggle }) => 
           { to: '/teacher/groups', label: 'Группы' },
           { to: '/teacher/labs', label: 'Мои лабораторные' },
           { to: '/teacher/board', label: 'Стенд' },
+          { to: '/teacher/history', label: 'История' },
         ]
       : [
           { to: '/labs', label: 'Лабораторные' },

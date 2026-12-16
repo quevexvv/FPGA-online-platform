@@ -177,9 +177,15 @@ export function requireHistoryPage(page: HistoryPageData, limit: number): Histor
     page.total < 0 ||
     !Array.isArray(page.items) ||
     page.items.length > limit ||
+    page.items.length > page.total ||
     !page.items.every(
       (item) =>
         validSubmission(item) &&
+        ['verilog', 'systemverilog'].includes(item.language) &&
+        typeof item.is_trial === 'boolean' &&
+        (item.run_id === null || (typeof item.run_id === 'string' && !!item.run_id)) &&
+        typeof item.hardware_verified === 'boolean' &&
+        (item.error_code === null || resultStatuses.includes(item.error_code)) &&
         typeof item.lab_title === 'string' &&
         ['not_started', 'queued', 'running', 'finished'].includes(item.run_state) &&
         (item.result_status === null || resultStatuses.includes(item.result_status)) &&

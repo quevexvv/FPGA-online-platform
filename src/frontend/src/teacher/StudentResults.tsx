@@ -15,77 +15,58 @@ interface Ids {
 }
 const pageSize = 20;
 
-function History({
-  groupId,
-  studentId,
-  page,
-  labId,
-  title,
-}: { page: number; labId: string; title: string } & Ids) {
+function History({ groupId, studentId, page, labId }: { page: number; labId: string } & Ids) {
   const s = useTeacherStyles();
   const { search } = useLocation();
   const [params, setParams] = useSearchParams();
-  const query = useCallback(async () => {
+  const query = useCallback(() => {
     const options = { limit: pageSize, offset: (page - 1) * pageSize };
-    if (!labId) {
-      const result = await getStudentHistory(groupId, studentId, options);
-      return {
-        total: result.total,
-        rows: result.items.map((item) => ({
-          id: item.id,
-          time: item.created_at,
-          title: item.lab_title,
-          status: shortResult(item).title,
-        })),
-      };
-    }
-    // Отдельный API попыток по работе возвращает только id и дату, без общего счётчика.
-    const data = await getStudentAttempts(groupId, labId, studentId, {
-      ...options,
-      limit: pageSize + 1,
-    });
-    return {
-      total: null,
-      rows: data.map((item) => ({ id: item.id, time: item.created_at, title, status: null })),
-    };
-  }, [groupId, studentId, labId, page, title]);
+    return labId
+      ? getStudentAttempts(groupId, labId, studentId, options)
+      : getStudentHistory(groupId, studentId, options);
+  }, [groupId, studentId, labId, page]);
   const load = useLoad(query);
   const result = load.data;
-  const next = (n: number) => {
+  const pageQuery = (n: number) => {
     const value = new URLSearchParams(params);
     if (n < 2) value.delete('page');
     else value.set('page', String(n));
-    setParams(value);
+    return value;
   };
   if (!result) return <LoadState {...load} />;
-  const last = result.total === null ? null : Math.max(1, Math.ceil(result.total / pageSize));
-  if (last !== null && page > last)
-    return <Navigate replace to={last === 1 ? '?view=progress' : '?view=progress&page=' + last} />;
-  const hasNext = last === null ? result.rows.length > pageSize : page < last;
+  const last = Math.max(1, Math.ceil(result.total / pageSize));
+  if (page > last) return <Navigate replace to={'?' + pageQuery(last)} />;
+  const hasNext = page < last;
   return (
     <>
-      {result.rows.length ? (
+      {result.items.length ? (
         <div className={s.scroll}>
           <table className={s.table} aria-label="История студента">
             <thead>
               <tr>
                 <th>Отправка (Томск)</th>
                 <th>Лабораторная</th>
-                {!labId && <th>Результат</th>}
+                <th>Язык</th>
+                <th>Результат</th>
                 <th>Отчёт</th>
               </tr>
             </thead>
             <tbody>
-              {result.rows.slice(0, pageSize).map((row) => (
+              {result.items.map((row) => (
                 <tr key={row.id}>
-                  <td>{tomsk(row.time)}</td>
-                  <td>{row.title}</td>
-                  {!labId && <td>{row.status}</td>}
+                  <td>{tomsk(row.created_at)}</td>
+                  <td>{row.lab_title}</td>
+                  <td>{row.language === 'verilog' ? 'Verilog' : 'SystemVerilog'}</td>
+                  <td>
+                    {shortResult(row).title}
+                    {row.hardware_verified && <div className={s.muted}>Проверено на плате</div>}
+                    {row.error_code && <div className={s.muted}>{row.error_code}</div>}
+                  </td>
                   <td>
                     <Link
                       className={s.link}
                       to={'/teacher/groups/' + groupId + '/submissions/' + row.id}
-                      state={{ studentId, search, title: row.title, time: row.time }}
+                      state={{ studentId, search, title: row.lab_title, time: row.created_at }}
                     >
                       Открыть отчёт
                     </Link>
@@ -98,16 +79,21 @@ function History({
       ) : (
         <p className={s.empty}>{page > 1 ? 'На этой странице нет попыток' : 'Пока нет отправок'}</p>
       )}
+      <div className={s.row}>
+        <span className={s.muted}>Всего попыток — {result.total}</span>
+        <Button appearance="subtle" size="small" onClick={load.retry}>
+          Обновить историю
+        </Button>
+      </div>
       {(page > 1 || hasNext) && (
         <div className={s.row}>
-          <Button disabled={page === 1} onClick={() => next(page - 1)}>
+          <Button disabled={page === 1} onClick={() => setParams(pageQuery(page - 1))}>
             Назад
           </Button>
           <span>
-            Страница {page}
-            {last ? ' из ' + last : ''}
+            Страница {page} из {last}
           </span>
-          <Button disabled={!hasNext} onClick={() => next(page + 1)}>
+          <Button disabled={!hasNext} onClick={() => setParams(pageQuery(page + 1))}>
             Далее
           </Button>
         </div>
@@ -206,7 +192,6 @@ export function StudentResults({ groupId, studentId, labs }: Ids & { labs: Stude
           studentId={studentId}
           groupId={groupId}
           labId={current?.lab_id ?? ''}
-          title={current?.title ?? ''}
           page={page}
         />
       </section>

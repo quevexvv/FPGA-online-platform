@@ -120,7 +120,7 @@ export function TeacherGroups() {
   );
 }
 
-// Пока API не передаёт фото, Avatar показывает инициалы. При ошибке загрузки он также вернётся к ним.
+// Используем фото с нашего сайта. При отсутствии или ошибке загрузки остаются инициалы.
 function photoUrl(value: unknown) {
   if (typeof value !== 'string' || !value.trim()) return;
   try {

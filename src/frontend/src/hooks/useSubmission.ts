@@ -18,7 +18,7 @@ function emptyState(submissionId: string | undefined): SubmissionState {
 }
 
 // Загружает отправленное решение и его лабораторную: для страницы отчёта
-export function useSubmission(submissionId: string | undefined) {
+export function useSubmission(submissionId: string | undefined, lookupLab = true) {
   const [state, setState] = useState<SubmissionState>(() => emptyState(submissionId));
   const [reloadCount, setReloadCount] = useState(0);
 
@@ -30,7 +30,7 @@ export function useSubmission(submissionId: string | undefined) {
       try {
         const submission = await getSubmission(submissionId);
         // Без названия лабораторной отчёт всё равно полезен, поэтому её ошибку не считаем ошибкой
-        const lab = await getLab(submission.lab_id).catch(() => null);
+        const lab = lookupLab ? await getLab(submission.lab_id).catch(() => null) : null;
         if (!ignore) setState({ ...emptyState(submissionId), submission, lab });
       } catch (err) {
         if (ignore) return;
@@ -50,7 +50,7 @@ export function useSubmission(submissionId: string | undefined) {
     return () => {
       ignore = true;
     };
-  }, [submissionId, reloadCount]);
+  }, [submissionId, reloadCount, lookupLab]);
 
   const retry = () => {
     setState(emptyState(submissionId));

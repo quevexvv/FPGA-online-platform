@@ -68,8 +68,9 @@ const useStyles = makeStyles({
   },
 });
 
-// История: все отправки студента со статусом проверки и ссылкой на полный отчёт
-export const HistoryPage: React.FC = () => {
+// Личная история сохраняется при смене роли. Счётчик и пагинацию задаёт сервер.
+export const HistoryPage: React.FC<{ teacher?: boolean }> = ({ teacher }) => {
+  const base = teacher ? '/teacher/history' : '/history';
   const styles = useStyles();
   const [params, setParams] = useSearchParams();
   const rawPage = params.get('page');
@@ -78,9 +79,9 @@ export const HistoryPage: React.FC = () => {
   const { data, error, retry } = useHistory(valid ? page : 1);
   const items = data?.items ?? null;
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-  if (!valid) return <Navigate to="/history" replace />;
+  if (!valid) return <Navigate to={base} replace />;
   if (data && page > pages)
-    return <Navigate to={pages === 1 ? '/history' : '/history?page=' + pages} replace />;
+    return <Navigate to={pages === 1 ? base : base + '?page=' + pages} replace />;
   const go = (next: number) => setParams(next === 1 ? {} : { page: String(next) });
 
   let content: React.ReactNode;
@@ -100,8 +101,8 @@ export const HistoryPage: React.FC = () => {
   } else if (items.length === 0) {
     content = (
       <div className={styles.message}>
-        Вы ещё не отправляли решений
-        <Link to="/labs" className={styles.link}>
+        {teacher ? 'У вас пока нет запусков' : 'Вы ещё не отправляли решений'}
+        <Link to={teacher ? '/teacher/labs' : '/labs'} className={styles.link}>
           К списку лабораторных
         </Link>
       </div>
@@ -121,7 +122,7 @@ export const HistoryPage: React.FC = () => {
           </thead>
           <tbody>
             {items.map((item) => (
-              <HistoryRow key={item.id} item={item} page={page} />
+              <HistoryRow key={item.id} item={item} page={page} base={base} />
             ))}
           </tbody>
         </table>
@@ -133,7 +134,7 @@ export const HistoryPage: React.FC = () => {
     <div className={styles.page} key={page}>
       <section className={styles.card} aria-labelledby="history-title">
         <h1 id="history-title" className={styles.title}>
-          История запусков и проверок
+          {teacher ? 'Мои запуски и проверки' : 'История запусков и проверок'}
         </h1>
         {data && error && (
           <p role="alert">

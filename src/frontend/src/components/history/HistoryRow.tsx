@@ -90,18 +90,30 @@ function formatDateTime(isoDate: string): string {
     .replace(',', '');
 }
 
-export const HistoryRow: React.FC<{ item: HistoryItem; page: number }> = ({ item, page }) => {
+export const HistoryRow: React.FC<{ item: HistoryItem; page: number; base: string }> = ({
+  item,
+  page,
+  base,
+}) => {
   const styles = useStyles();
   const { tone, title } = shortResult(item);
   return (
     <tr>
       <td className={styles.cell}>{formatDateTime(item.created_at)}</td>
-      <td className={mergeClasses(styles.cell, styles.lab)}>{item.lab_title}</td>
+      <td className={mergeClasses(styles.cell, styles.lab)}>
+        {item.lab_title}
+        <div className={styles.muted}>
+          {item.language === 'verilog' ? 'Verilog' : 'SystemVerilog'}
+          {item.is_trial && ' · Пробный запуск'}
+        </div>
+      </td>
       <td className={styles.cell}>
         <span className={mergeClasses(styles.badge, styles[`${tone}Badge`])}>
           {toneIcons[tone]}
           {title}
         </span>
+        {item.hardware_verified && <div className={styles.muted}>Проверено на плате</div>}
+        {item.error_code && <div className={styles.muted}>{item.error_code}</div>}
       </td>
       <td className={styles.cell}>
         {item.run_state === 'finished' && item.elapsed_seconds > 0 ? (
@@ -112,8 +124,8 @@ export const HistoryRow: React.FC<{ item: HistoryItem; page: number }> = ({ item
       </td>
       <td className={styles.cell}>
         <Link
-          to={`/history/${item.id}`}
-          state={{ page }}
+          to={base + '/' + item.id}
+          state={{ page, title: item.lab_title }}
           className={mergeClasses(styles.link, styles[`${tone}Link`])}
         >
           Просмотреть полный отчёт

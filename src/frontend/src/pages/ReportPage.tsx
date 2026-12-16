@@ -139,12 +139,14 @@ function formatDateTime(isoDate: string): string {
 }
 
 // Полный отчёт о проверке одной отправки: /history/:submissionId
-export const ReportPage: React.FC = () => {
+export const ReportPage: React.FC<{ teacher?: boolean }> = ({ teacher }) => {
   const styles = useStyles();
   const { submissionId } = useParams();
-  const page = useLocation().state?.page;
-  const historyUrl = Number.isSafeInteger(page) && page > 1 ? '/history?page=' + page : '/history';
-  const { submission, lab, error, isNotFound, retry } = useSubmission(submissionId);
+  const { state } = useLocation();
+  const page = state?.page;
+  const base = teacher ? '/teacher/history' : '/history';
+  const historyUrl = base + (Number.isSafeInteger(page) && page > 1 ? '?page=' + page : '');
+  const { submission, lab, error, isNotFound, retry } = useSubmission(submissionId, !teacher);
   // Тот же хук, что в рабочем пространстве: если проверка ещё идёт, отчёт обновится сам
   const { run, isConnectionLost, error: runError } = useRunStatus(submissionId ?? null);
   const logsState = useRunLogs(run);
@@ -183,7 +185,7 @@ export const ReportPage: React.FC = () => {
       runError={runError}
       historyUrl={historyUrl}
       historyLabel="История"
-      labTitle={lab?.title}
+      labTitle={typeof state?.title === 'string' ? state.title : lab?.title}
       time={formatDateTime(submission.created_at)}
       codeHeader={<SourceDownload submission={submission} />}
     />
