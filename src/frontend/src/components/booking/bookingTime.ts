@@ -1,4 +1,4 @@
-import { BookingSlot } from '@/types';
+import type { BookingSlot } from '@/types';
 
 const tomskDateFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Tomsk',
