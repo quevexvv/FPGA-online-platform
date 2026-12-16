@@ -33,6 +33,7 @@ import { VectorTable } from './VectorTable';
 const useStyles = makeStyles({
   toolbar: {
     position: 'sticky',
+    '@media (max-width: 700px)': { position: 'static' },
     top: '-16px',
     zIndex: 4,
     backgroundColor: tokens.colorNeutralBackground1,
@@ -71,7 +72,7 @@ function useLeaveWarning(dirty: boolean) {
     const leave = (e: MouseEvent) => {
       if (
         !(e.target instanceof Element) ||
-        !e.target.closest('a[href]') ||
+        !e.target.closest('a[href], [data-leave-editor]') ||
         e.ctrlKey ||
         e.metaKey ||
         e.shiftKey ||
@@ -111,7 +112,8 @@ function Editor({ initial, reload }: { initial?: TeacherDraft; reload?: () => vo
     };
   }, []);
   const dirty = JSON.stringify(form) !== JSON.stringify(asForm(draft?.content ?? blank));
-  useLeaveWarning(dirty || busy);
+  const [policyPending, setPolicyPending] = useState(false);
+  useLeaveWarning(dirty || busy || policyPending);
   function patch(changes: Partial<FormContent>) {
     setForm((previous) => ({ ...previous, ...changes }));
     setSaved(false);
@@ -169,13 +171,18 @@ function Editor({ initial, reload }: { initial?: TeacherDraft; reload?: () => vo
             {draft && <Publication lab={draft} />}
             {draft && (
               <Button
-                disabled={busy || dirty || conflict}
-                title={dirty ? 'Сначала сохраните изменения' : 'Открыть редактор пробного решения'}
+                disabled={busy || dirty || conflict || policyPending}
+                title={
+                  dirty || policyPending
+                    ? 'Сначала сохраните изменения'
+                    : 'Открыть редактор пробного решения'
+                }
                 onClick={() => navigate('/teacher/labs/' + draft.lab_id + '/trial')}
               >
                 Пробный запуск
               </Button>
             )}
+            {policyPending && <span className={s.muted}>Есть несохранённые настройки</span>}
             {dirty ? (
               <span className={s.muted}>Есть несохранённые изменения</span>
             ) : (
@@ -318,7 +325,7 @@ function Editor({ initial, reload }: { initial?: TeacherDraft; reload?: () => vo
           onChange={(vectors) => patch({ vectors })}
         />
       </section>
-      {draft && <PolicyPanel labId={draft.lab_id} />}
+      {draft && <PolicyPanel labId={draft.lab_id} onPendingChange={setPolicyPending} />}
     </div>
   );
 }

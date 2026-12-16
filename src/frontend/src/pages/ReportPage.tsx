@@ -37,6 +37,7 @@ const useStyles = makeStyles({
   },
   topRow: {
     display: 'flex',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: '16px',
@@ -46,6 +47,8 @@ const useStyles = makeStyles({
   // Хлебные крошки: «История / Лабораторная: файл»
   breadcrumbs: {
     display: 'flex',
+    flexWrap: 'wrap',
+    overflowWrap: 'anywhere',
     gap: '8px',
     margin: 0,
     padding: 0,
@@ -62,6 +65,7 @@ const useStyles = makeStyles({
   card: {
     boxSizing: 'border-box',
     padding: '24px 28px',
+    '@media (max-width: 820px)': { padding: '16px' },
     backgroundColor: tokens.colorNeutralBackground1,
     borderRadius: tokens.borderRadiusXLarge,
     border: `1px solid ${tokens.colorNeutralStroke2}`,

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button, Field, Input, MessageBar, MessageBarBody } from '@fluentui/react-components';
 import { getLabPolicy, updateLabPolicy, type LabPolicy } from '@/api/teacherLabs';
 import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
@@ -11,10 +11,12 @@ function PolicyForm({
   labId,
   initial,
   reload,
+  onPendingChange,
 }: {
   labId: string;
   initial: LabPolicy;
   reload: () => void;
+  onPendingChange: (pending: boolean) => void;
 }) {
   const s = useTeacherStyles();
   const [stored, setStored] = useState(initial);
@@ -31,6 +33,11 @@ function PolicyForm({
     max !== String(stored.max_minutes) ||
     position !== String(stored.position) ||
     deadline !== toLocalInput(stored.deadline);
+  useEffect(() => {
+    onPendingChange(dirty || saving);
+    return () => onPendingChange(false);
+  }, [dirty, saving, onPendingChange]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!dirty || saving || conflict) return;
@@ -54,6 +61,7 @@ function PolicyForm({
       setError('Проверьте срок сдачи');
       return;
     }
+    let updating = false;
     setSaving(true);
     try {
       const latest = await getLabPolicy(labId);
@@ -67,6 +75,7 @@ function PolicyForm({
         setConflict(true);
         return;
       }
+      updating = true;
       const result = await updateLabPolicy(labId, {
         min_minutes: Number(min),
         max_minutes: Number(max),
@@ -80,12 +89,19 @@ function PolicyForm({
       setPosition(String(result.position));
       setSaved(true);
     } catch (e) {
-      setError(
-        isMutationOutcomeUnknown(e)
-          ? 'Сервер не подтвердил сохранение. Загрузите актуальные настройки.'
-          : describeApiError(e, 'Не удалось сохранить настройки'),
-      );
-      if (isMutationOutcomeUnknown(e)) setConflict(true);
+      if (updating && isMutationOutcomeUnknown(e)) {
+        setError('Сервер не подтвердил сохранение. Загрузите актуальные настройки.');
+        setConflict(true);
+      } else {
+        setError(
+          describeApiError(
+            e,
+            updating
+              ? 'Не удалось сохранить настройки'
+              : 'Не удалось проверить актуальность настроек',
+          ),
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -168,7 +184,13 @@ function PolicyForm({
   );
 }
 
-export function PolicyPanel({ labId }: { labId: string }) {
+export function PolicyPanel({
+  labId,
+  onPendingChange,
+}: {
+  labId: string;
+  onPendingChange: (pending: boolean) => void;
+}) {
   const query = useCallback(() => getLabPolicy(labId), [labId]);
   const load = useLoad(query);
   const s = useTeacherStyles();
@@ -181,7 +203,12 @@ export function PolicyPanel({ labId }: { labId: string }) {
         </p>
       </div>
       {load.data ? (
-        <PolicyForm initial={load.data} labId={labId} reload={load.retry} />
+        <PolicyForm
+          initial={load.data}
+          labId={labId}
+          reload={load.retry}
+          onPendingChange={onPendingChange}
+        />
       ) : (
         <LoadState {...load} />
       )}

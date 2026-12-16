@@ -136,6 +136,7 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onThemeToggle }) => 
           <Button
             appearance="subtle"
             icon={<SignOut24Regular />}
+            data-leave-editor
             onClick={handleSignOut}
             disabled={isSigningOut}
             type="button"

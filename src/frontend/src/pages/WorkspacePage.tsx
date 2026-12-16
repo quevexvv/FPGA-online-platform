@@ -46,6 +46,13 @@ const useStyles = makeStyles({
     gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
     gridTemplateRows: 'minmax(0, 1fr)',
     gap: '16px',
+    '@media (max-width: 700px)': {
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      gridTemplateRows: 'max(360px, 55vh) auto',
+      gap: '12px',
+      padding: '12px',
+      overflowY: 'auto',
+    },
     backgroundColor: tokens.colorNeutralBackground2,
   },
   card: {
@@ -66,6 +73,11 @@ const useStyles = makeStyles({
     gridTemplateRows: 'repeat(2, minmax(280px, 1fr))',
     gap: '16px',
     overflowY: 'auto',
+    '@media (max-width: 700px)': {
+      gridTemplateRows: 'minmax(300px, auto) minmax(320px, auto)',
+      gap: '12px',
+      overflowY: 'visible',
+    },
   },
   boardCard: {
     padding: '8px',
@@ -75,6 +87,7 @@ const useStyles = makeStyles({
     flex: '1 1 0px',
     minHeight: 0,
     width: '100%',
+    '@media (max-width: 700px)': { minHeight: '220px' },
   },
   // Кнопки тестов и подпись под платой, по центру, как и сама плата
   boardFooter: {
@@ -114,7 +127,7 @@ const useStyles = makeStyles({
   },
   submitButton: {
     flexShrink: 0,
-    minWidth: '240px',
+    minWidth: 'min(240px, 100%)',
   },
   steps: {
     flex: '1 1 340px',
