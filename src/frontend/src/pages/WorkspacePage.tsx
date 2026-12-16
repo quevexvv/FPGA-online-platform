@@ -17,6 +17,7 @@ import { useAuth } from '@/auth/AuthContext';
 import { submitSolution } from '@/api/submissions';
 import { useCodeDraft } from '@/hooks/useCodeDraft';
 import { ExpectedBoard, OpenExamples } from '@/components/labs/OpenExamples';
+import { useExamplePlayback } from '@/hooks/useExamplePlayback';
 import { useLab } from '@/hooks/useLab';
 import { labLockReason } from '@/components/labs/labLockReason';
 import { useLatestSubmission } from '@/hooks/useLatestSubmission';
@@ -261,8 +262,7 @@ interface WorkspaceContentProps {
 const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSubmission }) => {
   const styles = useStyles();
   const [tab, setTab] = useState<EditorTab>('code');
-  const [exampleIndex, setExampleIndex] = useState(0);
-  const selection = { examples: lab.open_examples, index: exampleIndex, onSelect: setExampleIndex };
+  const selection = useExamplePlayback(lab.kind, lab.open_examples);
   const draftKey = `workspace:draft:${userId}:${lab.id}`;
   const uncertainKey = `workspace:uncertain:${userId}:${lab.id}`;
 
@@ -405,7 +405,10 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, userId, lastSu
           <TabList
             className={styles.tabs}
             selectedValue={tab}
-            onTabSelect={(_, data) => setTab(data.value as EditorTab)}
+            onTabSelect={(_, data) => {
+              selection.playback.pause();
+              setTab(data.value as EditorTab);
+            }}
           >
             <Tab value="code">student_top.{language === 'systemverilog' ? 'sv' : 'v'}</Tab>
             <Tab value="task">Задание</Tab>

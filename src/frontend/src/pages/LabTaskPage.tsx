@@ -148,7 +148,7 @@ export const LabTaskPage: React.FC = () => {
 
             <h2 className={styles.sectionTitle}>Интерфейс модуля</h2>
             <p className={styles.text}>{lab.interface_description}</p>
-            <LabExamples key={lab.id} examples={lab.open_examples} />
+            <LabExamples key={lab.id} kind={lab.kind} examples={lab.open_examples} />
 
             {/* Решение пишется в рабочем пространстве: там редактор, отправка и ход проверки */}
             {lab.is_locked ? (

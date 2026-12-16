@@ -105,7 +105,7 @@ export function PublishPanel({
           <p className={s.text}>{draft.content.description}</p>
           <p className={s.text}>{draft.content.statement}</p>
           <p className={s.text}>{draft.content.interface_description}</p>
-          <LabExamples key={draft.draft_id} examples={examples} />
+          <LabExamples key={draft.draft_id} kind={draft.content.kind} examples={examples} />
         </div>
       </details>
     </section>
