@@ -124,6 +124,7 @@ const useStyles = makeStyles({
     alignItems: 'baseline',
     gap: '16px',
     marginBottom: '12px',
+    flexWrap: 'wrap',
   },
   title: {
     margin: 0,
@@ -186,7 +187,7 @@ export const RunLog: React.FC<RunLogProps> = ({
           </li>
         ))}
       </ul>
-      {run?.run_id && (
+      {!isSubmitting && run?.run_id && (
         <ul className={styles.lines} aria-label="Журналы проверки">
           <RunDiagnosticLogs run={run} logsState={logsState} />
         </ul>

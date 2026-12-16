@@ -16,6 +16,7 @@ const useStyles = makeStyles({
     boxSizing: 'border-box',
     minHeight: '100%',
     padding: '28px 36px',
+    '@media (max-width: 820px)': { padding: '16px' },
     backgroundColor: tokens.colorNeutralBackground1,
     borderRadius: tokens.borderRadiusXLarge,
     border: `1px solid ${tokens.colorNeutralStroke2}`,

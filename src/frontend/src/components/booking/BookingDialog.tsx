@@ -47,7 +47,11 @@ const useStyles = makeStyles({
     gap: '24px',
     paddingTop: '8px',
     minHeight: '320px',
-    '@media (max-width: 640px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+    '@media (max-width: 700px)': {
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      gap: '12px',
+      minHeight: 0,
+    },
   },
   sectionTitle: {
     margin: '0 0 12px',

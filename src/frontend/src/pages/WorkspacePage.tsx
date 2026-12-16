@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   makeStyles,
@@ -14,6 +14,7 @@ import { Link, Navigate, useParams } from 'react-router';
 import { ApiConnectionError, ApiError } from '@/api/client';
 import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
 import { useAuth } from '@/auth/AuthContext';
+import { sourceProblem } from '@/components/workspace/sourceValidation';
 import { submitSolution, submitTrial } from '@/api/submissions';
 import { useCodeDraft } from '@/hooks/useCodeDraft';
 import { ExpectedBoard, OpenExamples } from '@/components/labs/OpenExamples';
@@ -45,6 +46,13 @@ const useStyles = makeStyles({
     gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
     gridTemplateRows: 'minmax(0, 1fr)',
     gap: '16px',
+    '@media (max-width: 700px)': {
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      gridTemplateRows: 'max(360px, 55vh) auto',
+      gap: '12px',
+      padding: '12px',
+      overflowY: 'auto',
+    },
     backgroundColor: tokens.colorNeutralBackground2,
   },
   card: {
@@ -65,6 +73,11 @@ const useStyles = makeStyles({
     gridTemplateRows: 'repeat(2, minmax(280px, 1fr))',
     gap: '16px',
     overflowY: 'auto',
+    '@media (max-width: 700px)': {
+      gridTemplateRows: 'minmax(300px, auto) minmax(320px, auto)',
+      gap: '12px',
+      overflowY: 'visible',
+    },
   },
   boardCard: {
     padding: '8px',
@@ -74,6 +87,7 @@ const useStyles = makeStyles({
     flex: '1 1 0px',
     minHeight: 0,
     width: '100%',
+    '@media (max-width: 700px)': { minHeight: '220px' },
   },
   // Кнопки тестов и подпись под платой, по центру, как и сама плата
   boardFooter: {
@@ -113,7 +127,7 @@ const useStyles = makeStyles({
   },
   submitButton: {
     flexShrink: 0,
-    minWidth: '240px',
+    minWidth: 'min(240px, 100%)',
   },
   steps: {
     flex: '1 1 340px',
@@ -305,6 +319,7 @@ export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
     },
   );
   const { code, language } = draft;
+  const problem = useMemo(() => sourceProblem(code), [code]);
   const editorRef = useRef<CodeEditorHandle>(null);
   const template = lab.template.replace(/\r\n?/g, '\n');
   const isExample = code.replace(/\r\n?/g, '\n') === template;
@@ -361,7 +376,7 @@ export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
       conflict ||
       lab.is_locked ||
       isSubmitting ||
-      !code.trim()
+      problem
     )
       return;
     if (
@@ -373,7 +388,7 @@ export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
       return;
     // Сохраняем текущий код до сетевого запроса. При ошибке черновик не удаляем.
     if (!save({})) return;
-    if (!trial) setSubmissionId(null);
+    // Сохраняем предыдущую попытку до подтверждения нового идентификатора.
     trial?.onPending(true);
     // Если вкладку обновят до ответа, исход запроса тоже останется неопределённым.
     saveUncertainSubmission(uncertainKey, true);
@@ -606,7 +621,7 @@ export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
                   conflict ||
                   lab.is_locked ||
                   isSubmitting ||
-                  code.trim() === ''
+                  !!problem
                 }
               >
                 {isSubmitting
@@ -631,6 +646,11 @@ export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
             </div>
           </div>
 
+          {problem && code.length > 0 && (
+            <p className={styles.lockNotice} role="status">
+              {problem}
+            </p>
+          )}
           {lab.is_locked && (
             <p className={styles.lockNotice}>
               Отправка недоступна. {labLockReason(lab.blocked_reason)}.
@@ -639,7 +659,7 @@ export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
 
           <RunLog
             run={run}
-            submitMessage={submitMessage}
+            submitMessage={submitError && run ? 'Ниже — данные предыдущей попытки.' : submitMessage}
             isSubmitting={isSubmitting}
             emptyHint={
               !canSubmit
@@ -656,9 +676,9 @@ export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
             isConnectionLost={runStatus.isConnectionLost}
             runError={runStatus.error}
             logsState={logsState}
-            // Когда проверка закончилась, из терминала можно перейти к полному отчёту
+            // Во время запроса не выдаём ссылку на старую попытку за новую.
             action={
-              submissionUncertain ? (
+              isSubmitting ? null : submissionUncertain ? (
                 <Link to={historyUrl} className={styles.reportLink}>
                   К истории →
                 </Link>

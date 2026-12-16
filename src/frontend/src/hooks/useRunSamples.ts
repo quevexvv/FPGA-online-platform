@@ -84,11 +84,13 @@ export function useRunSamples(run: RunStatus | null, groupId?: string) {
       if (!document.hidden) poll();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onVisibility);
     poll();
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onVisibility);
     };
   }, [submissionId, runId, groupId, key]);
 

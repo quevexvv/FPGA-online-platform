@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { describeApiError } from '@/api/errorMessages';
+import { describeApiError, isTemporaryApiError } from '@/api/errorMessages';
 import { getHistoryPage } from '@/api/submissions';
 import { HistoryPageData } from '@/types';
 
@@ -32,12 +32,13 @@ export function useHistory(page: number) {
         );
         setState({ page, data, error: null });
       } catch (error) {
-        if (!stopped)
-          setState((previous) => ({
-            page,
-            data: previous?.page === page ? previous.data : null,
-            error: describeApiError(error, 'Не удалось загрузить историю'),
-          }));
+        if (stopped) return;
+        active = isTemporaryApiError(error);
+        setState((previous) => ({
+          page,
+          data: active && previous?.page === page ? previous.data : null,
+          error: describeApiError(error, 'Не удалось загрузить историю'),
+        }));
       } finally {
         loading = false;
         if (!stopped && active && !document.hidden) timer = window.setTimeout(load, 10000);
@@ -45,14 +46,16 @@ export function useHistory(page: number) {
     };
     const onVisibility = () => {
       if (document.hidden) window.clearTimeout(timer);
-      else if (active) void load();
+      else void load();
     };
     void load();
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onVisibility);
     return () => {
       stopped = true;
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onVisibility);
     };
   }, [page, revision]);
 
