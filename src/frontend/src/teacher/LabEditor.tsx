@@ -167,6 +167,15 @@ function Editor({ initial, reload }: { initial?: TeacherDraft; reload?: () => vo
           <Back to="/teacher/labs">Мои лабораторные</Back>
           <div className={s.row}>
             {draft && <Publication lab={draft} />}
+            {draft && (
+              <Button
+                disabled={busy || dirty || conflict}
+                title={dirty ? 'Сначала сохраните изменения' : 'Открыть редактор пробного решения'}
+                onClick={() => navigate('/teacher/labs/' + draft.lab_id + '/trial')}
+              >
+                Пробный запуск
+              </Button>
+            )}
             {dirty ? (
               <span className={s.muted}>Есть несохранённые изменения</span>
             ) : (

@@ -29,6 +29,25 @@ function validSubmission(item: SubmissionSummary) {
   );
 }
 
+export async function submitTrial(
+  labId: string,
+  versionId: string,
+  sourceCode: string,
+  language: SubmissionLanguage,
+) {
+  const result = await apiRequest<SubmissionSummary>(
+    '/teacher/labs/' + encodeURIComponent(labId) + '/trials',
+    {
+      method: 'POST',
+      withCsrf: true,
+      body: { version_id: versionId, source_code: sourceCode, language },
+    },
+  );
+  if (!validSubmission(result) || result.lab_id !== labId)
+    throw new ApiConnectionError('invalid-response');
+  return result;
+}
+
 export async function submitSolution(
   labId: string,
   sourceCode: string,

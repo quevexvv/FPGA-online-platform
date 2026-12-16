@@ -87,6 +87,7 @@ export function TeacherLabs() {
                       <th>Открытых тестов</th>
                       <th>Скрытых</th>
                       <th>Статус</th>
+                      <th>Проверка</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -108,6 +109,11 @@ export function TeacherLabs() {
                           <td>{lab.content.vectors.length - count}</td>
                           <td>
                             <Publication lab={lab} />
+                          </td>
+                          <td>
+                            <Link className={s.link} to={'/teacher/labs/' + lab.lab_id + '/trial'}>
+                              Пробный запуск
+                            </Link>
                           </td>
                         </tr>
                       );

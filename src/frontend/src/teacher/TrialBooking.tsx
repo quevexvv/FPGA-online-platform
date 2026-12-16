@@ -95,6 +95,11 @@ export function TrialBooking({ now, own, refresh }: Props) {
               refresh();
             }}
           />
+          {lab && (
+            <Link className={s.link} to={'/teacher/labs/' + current.lab_id + '/trial'}>
+              Открыть пробный запуск
+            </Link>
+          )}
           {requested && requested !== current.lab_id && (
             <p className={s.muted}>У вас уже есть бронь для другой работы.</p>
           )}
