@@ -90,6 +90,8 @@
     ],
     "next_after": 5,
     "has_more": false,
-    "complete": true
+    "finished": true,
+    "complete": true,
+    "incomplete": false
   }
 }

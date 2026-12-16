@@ -12,7 +12,8 @@ for status in passed mismatch; do
         --slurpfile vectors examples/lab2/lab2_running_led.json '
         .run_id as $id | .samples.items as $samples |
         .mode == "mock" and .hardware_verified == false and .result_status == $status and
-        .samples.run_id == $id and .samples.complete and (.samples.has_more | not) and
+        .samples.run_id == $id and .samples.finished == true and
+        .samples.complete == true and .samples.incomplete == false and .samples.has_more == false and
         .samples.next_after == 5 and ($samples | map(.seq) == [1,2,3,4,5]) and
         all($samples[]; .run_id == $id and .elapsed_us == null) and
         ($samples | map(.dout)) == ($trace | split("\n") | map(select(startswith("LED ")) | .[4:])) and
