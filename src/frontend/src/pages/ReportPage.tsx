@@ -13,6 +13,7 @@ import {
   tokens,
 } from '@fluentui/react-components';
 import { Link, useLocation, useParams } from 'react-router';
+import { useTestPlayback } from '@/hooks/useTestPlayback';
 import { useRunStatus } from '@/hooks/useRunStatus';
 import { useRunLogs } from '@/hooks/useRunLogs';
 import { useSubmission } from '@/hooks/useSubmission';
@@ -71,10 +72,10 @@ const useStyles = makeStyles({
   // Слева таблица и консоль, справа плата на всю высоту
   grid: {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    gridTemplateColumns: 'minmax(680px, 1fr) minmax(0, 1fr)',
     gridTemplateAreas: '"tests board" "console board"',
     gap: '24px',
-    '@media (max-width: 1100px)': {
+    '@media (max-width: 1180px)': {
       gridTemplateColumns: 'minmax(0, 1fr)',
       gridTemplateAreas: '"tests" "board" "console"',
     },
@@ -197,6 +198,7 @@ interface ReportViewProps {
   runError: string | null;
   historyUrl: string;
   historyLabel: string;
+  groupId?: string;
   labTitle?: string;
   time?: string;
   codeHeader?: React.ReactNode;
@@ -211,19 +213,15 @@ export function ReportView({
   runError,
   historyUrl,
   historyLabel,
+  groupId,
   labTitle,
   time,
   codeHeader,
 }: ReportViewProps) {
   const styles = useStyles();
   const [tab, setTab] = useState<ReportTab>('report');
-  // Выбранный тест. Пока не выбран, показываем первый непройденный
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-
-  const tests = run?.state === 'finished' ? run.tests : [];
-  const firstFailed = tests.findIndex((test) => !test.match);
-  const testIndex = selectedIndex ?? (firstFailed === -1 ? 0 : firstFailed);
-  const test = tests[testIndex] ?? null;
+  const view = useTestPlayback(run, groupId);
+  const { tests, frame, playback } = view;
 
   return (
     <div className={styles.page}>
@@ -261,7 +259,13 @@ export function ReportView({
       )}
       {(run || (!isConnectionLost && !runError)) && <ReportSummary run={run} />}
 
-      <TabList selectedValue={tab} onTabSelect={(_, data) => setTab(data.value as ReportTab)}>
+      <TabList
+        selectedValue={tab}
+        onTabSelect={(_, data) => {
+          playback.pause();
+          setTab(data.value as ReportTab);
+        }}
+      >
         <Tab value="report">Отчёт</Tab>
         <Tab value="code">Код попытки</Tab>
       </TabList>
@@ -277,17 +281,23 @@ export function ReportView({
                 Открытые примеры
               </h2>
               {tests.length > 0 && (
-                <span className={styles.hint}>Выберите строку, чтобы увидеть её на плате</span>
+                <span className={styles.hint}>
+                  Выберите строку, чтобы увидеть выход в конце теста
+                </span>
               )}
             </div>
             {tests.length > 0 ? (
-              <OpenTestsTable tests={tests} selectedIndex={testIndex} onSelect={setSelectedIndex} />
+              <OpenTestsTable
+                tests={tests}
+                selectedIndex={frame?.row ?? -1}
+                onSelect={view.selectTest}
+              />
             ) : (
               <p className={styles.empty}>
                 {run?.state === 'not_started'
                   ? 'Проверка не запускалась'
                   : run?.state === 'finished'
-                    ? 'Открытые примеры не запускались'
+                    ? 'Для этой попытки нет открытых результатов'
                     : isConnectionLost || runError
                       ? 'Результаты проверки пока недоступны'
                       : 'Появятся, когда проверка закончится'}
@@ -295,7 +305,12 @@ export function ReportView({
             )}
           </section>
 
-          <ReportBoard className={mergeClasses(styles.card, styles.board)} run={run} test={test} />
+          <ReportBoard
+            key={run?.run_id}
+            view={view}
+            className={mergeClasses(styles.card, styles.board)}
+            run={run}
+          />
           <ReportConsole
             className={mergeClasses(styles.card, styles.console)}
             run={run}
