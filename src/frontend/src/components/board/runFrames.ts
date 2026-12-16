@@ -1,6 +1,6 @@
 import type { RunSample } from '@/api/runSamples';
 import type { RunTest } from '@/types';
-import { boardStateFromTest, parseHex, type BoardState } from './boardLayout';
+import { boardStateFromTest, parseHex, type BoardState } from './boardLayout.ts';
 
 export interface Reading {
   din: number;

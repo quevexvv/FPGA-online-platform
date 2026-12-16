@@ -41,10 +41,14 @@ export function useTestPlayback(run: RunStatus | null, groupId?: string) {
   );
   const { liveIndex, played } = useLivePosition(run, samples.items.length);
   const live = liveIndex !== null;
+  // Если снимки загрузились позже итогов, сохраняем тест, который уже выбрал читатель.
+  const [picked, setPicked] = useState<{ runId: string; row: number } | null>(null);
+  const selected = picked && picked.runId === run?.run_id ? picked.row : -1;
   const firstFailed = tests.findIndex((test) => !test.match);
   const source = JSON.stringify([groupId, run?.run_id, tests.length, samples.items.length]);
   // После живого прогона оставляем на экране последний кадр либо первую ошибку.
-  const initial = checkpoints[firstFailed] ?? (played ? frames.length - 1 : 0);
+  const initial =
+    checkpoints[selected] ?? checkpoints[firstFailed] ?? (played ? frames.length - 1 : 0);
   const playback = useBoardPlayback(frames.length, initial, source);
   const sample = live ? samples.items[liveIndex] : null;
   const frame = sample
@@ -59,7 +63,10 @@ export function useTestPlayback(run: RunStatus | null, groupId?: string) {
     frame,
     live,
     playback,
-    selectTest: (row: number) => playback.select(checkpoints[row]),
+    selectTest: (row: number) => {
+      if (run?.run_id) setPicked({ runId: run.run_id, row });
+      playback.select(checkpoints[row]);
+    },
     missing,
     conflict,
     error: samples.error,
