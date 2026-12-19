@@ -19,14 +19,20 @@
 
 | Файл | Поля |
 |---|---|
-| manifest | schema_version, run_id, top, kind, sources, test_set |
+| manifest | schema_version, run_id, top, kind, sources, test_set, language (с версии 2) |
 | status | schema_version, run_id, mode, state, stage, started_at, updated_at, finished_at, result_status |
 | result | schema_version, run_id, mode, status, hardware_verified, started_at, finished_at, summary, observations, error, logs |
 
 `run_id` — уникальный номер запуска в формате UUID, строчными буквами.
-`schema_version` равен 1. Все перечисленные поля должны присутствовать,
-даже если их значение пока `null`. Время записывается в UTC.
-`test_set` — имя установленного доверенного набора тестов.
+Манифест поддерживает версии 1 и 2, статус и результат — версию 1.
+Манифест версии 1 не содержит `language`. Остальные обязательные поля
+должны присутствовать, даже если значение пока `null`. Время записывается в UTC.
+`test_set` — имя встроенного доверенного набора или ID опубликованной
+версии `lab-<uuid>`. Для опубликованных наборов используется `hardware`.
+Задайте абсолютный путь к отдельному служебному каталогу в
+`PUBLISHED_TESTS_DIR` в окружении диспетчера. Диспетчер сохраняет проверенную
+копию `<id>.json` при регистрации. Формат и коды отказов определены
+в [контракте публикации лабораторных](../../../docs/lab-authoring-contract.md).
 `logs` содержит относительные пути к журналам внутри каталога результата.
 
 Реализован интерфейс схемы
@@ -36,9 +42,11 @@
 ## Ход работы
 
 Диспетчер публикует `starting` на стадии `dispatch` перед ответом `accepted`.
-Далее идут `running` и `finished`. Если предпроверка исходника завершилась
-ошибкой HDL, первая доступная запись — `finished` с итогом `invalid_input`.
-В обоих случаях `accepted` подтверждает регистрацию.
+Далее идут `running` и `finished`. При ошибке предпроверки HDL первым
+доступным статусом будет `finished` с итогом `invalid_input`. При
+`test_set_unavailable` или `test_set_invalid` первый статус также
+`finished`, с итогом `internal_error`. Во всех этих случаях
+`accepted` подтверждает регистрацию.
 Файл результата должен появиться раньше состояния `finished`.
 Повторная отправка того же `run_id` возвращает `existing` и не запускает работу заново.
 

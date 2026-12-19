@@ -2,6 +2,8 @@ import React from 'react';
 import { makeStyles, tokens } from '@fluentui/react-components';
 import { appTokens } from '@/theme/themes';
 import { RunStatus } from '@/types';
+import type { RunLogsView } from '@/hooks/useRunLogs';
+import { RunDiagnosticLogs } from './RunDiagnosticLogs';
 import { getStepStates, resultLabels, stageLabels, steps } from './runProgress';
 
 // info — всё идёт хорошо, status — ожидание или предупреждение, error — ошибка
@@ -26,12 +28,13 @@ function buildLines(
   submitError: string | null,
   isConnectionLost: boolean,
   runError: string | null,
+  emptyHint: string,
 ): LogLine[] {
   const lines: LogLine[] = [];
 
   if (submitError) lines.push({ kind: 'error', text: submitError });
-  if (!submitMessage && !run && !runError) {
-    lines.push({ kind: 'muted', text: 'Напишите решение и нажмите «Отправить на проверку»' });
+  if (!submitMessage && !run && !runError && !isConnectionLost) {
+    if (!submitError) lines.push({ kind: 'muted', text: emptyHint });
     return lines;
   }
   if (submitMessage) lines.push({ kind: 'info', text: submitMessage });
@@ -45,13 +48,22 @@ function buildLines(
   } else if (run.state === 'not_started') {
     lines.push({ kind: 'status', text: 'Проверка этого решения не запускалась' });
   } else if (run.state === 'queued') {
-    lines.push({ kind: 'status', text: 'В очереди на проверку' });
-  } else {
-    // Пройденные шаги
-    const states = getStepStates(run);
-    steps.forEach((label, index) => {
-      if (states[index] === 'done') lines.push({ kind: 'info', text: `${label}: успешно` });
+    lines.push({
+      kind: 'status',
+      text:
+        run.queue_position === null
+          ? 'В очереди на проверку'
+          : 'Место в очереди — ' + run.queue_position,
     });
+  } else {
+    if (run.mode === 'mock') {
+      lines.push({ kind: 'status', text: 'Демонстрационная проверка без платы, не засчитывается' });
+    } else {
+      const states = getStepStates(run);
+      steps.forEach((label, index) => {
+        if (states[index] === 'done') lines.push({ kind: 'info', text: `${label}: успешно` });
+      });
+    }
 
     if (run.state === 'running' && run.stage) {
       const seconds = Math.round(run.elapsed_seconds);
@@ -79,19 +91,14 @@ function buildLines(
           text: `Тест ${test.vector_index + 1}: din = ${test.din}, получено ${test.dout}, ожидалось ${test.expected_dout}`,
         });
       }
-      if (run.mode === 'mock') {
-        lines.push({
-          kind: 'status',
-          text: 'Демонстрационная проверка без платы, не засчитывается',
-        });
-      } else if (run.hardware_verified) {
+      if (run.mode === 'hardware' && run.hardware_verified) {
         lines.push({ kind: 'info', text: 'Проверено на плате' });
       }
     }
   }
 
   if (isConnectionLost) {
-    lines.push({ kind: 'status', text: 'Нет связи с сервером, пробуем снова...' });
+    lines.push({ kind: 'status', text: 'Статус проверки временно недоступен, пробуем снова...' });
   }
   return lines;
 }
@@ -101,7 +108,10 @@ const useStyles = makeStyles({
     flex: 1,
     minHeight: 0,
     overflowY: 'auto',
-    padding: '20px 24px',
+    overflowWrap: 'anywhere',
+    scrollbarWidth: 'thin',
+    scrollbarColor: `${tokens.colorNeutralForeground3} transparent`,
+    padding: '16px 20px',
     borderRadius: tokens.borderRadiusLarge,
     backgroundColor: appTokens.terminalBackground,
     fontSize: '14px',
@@ -114,9 +124,10 @@ const useStyles = makeStyles({
     alignItems: 'baseline',
     gap: '16px',
     marginBottom: '12px',
+    flexWrap: 'wrap',
   },
   title: {
-    margin: '0 0 12px',
+    margin: 0,
     fontSize: '14px',
     fontWeight: '600',
     color: appTokens.terminalTitle,
@@ -134,24 +145,32 @@ const useStyles = makeStyles({
 
 interface RunLogProps {
   run: RunStatus | null;
+  emptyHint: string;
+  isSubmitting: boolean;
   submitMessage: string | null;
   submitError: string | null;
   isConnectionLost: boolean;
   runError: string | null;
+  logsState: RunLogsView;
   action?: React.ReactNode; // что показать справа от заголовка
 }
 
 // «Терминал»: что происходит с отправленным решением, строка за строкой
 export const RunLog: React.FC<RunLogProps> = ({
   run,
+  emptyHint,
+  isSubmitting,
   submitMessage,
   submitError,
   isConnectionLost,
   runError,
+  logsState,
   action,
 }) => {
   const styles = useStyles();
-  const lines = buildLines(run, submitMessage, submitError, isConnectionLost, runError);
+  const lines: LogLine[] = isSubmitting
+    ? [{ kind: 'info', text: 'Отправляем решение…' }]
+    : buildLines(run, submitMessage, submitError, isConnectionLost, runError, emptyHint);
 
   return (
     <div className={styles.terminal}>
@@ -168,6 +187,11 @@ export const RunLog: React.FC<RunLogProps> = ({
           </li>
         ))}
       </ul>
+      {!isSubmitting && run?.run_id && (
+        <ul className={styles.lines} aria-label="Журналы проверки">
+          <RunDiagnosticLogs run={run} logsState={logsState} />
+        </ul>
+      )}
     </div>
   );
 };

@@ -31,6 +31,8 @@ umask 077
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 # shellcheck source=scripts/run-state.sh
 source "$project/scripts/run-state.sh"
+# shellcheck source=scripts/stand-lock.sh
+source "$project/scripts/stand-lock.sh"
 runs=$root/runs
 run=$runs/$id
 output=$run/output
@@ -78,26 +80,8 @@ finish_run() {
 
 if [[ $mode == hardware ]]; then
     # Manual and systemd launches use the same operator account and lock inode.
-    account=$(getent passwd "$EUID") ||
-        finish_run internal_error locking stand_lock_error 'Cannot look up the stand operator'
-    IFS=: read -r _ _ operator_uid _ _ operator_home _ <<< "$account"
-    if [[ $operator_uid != "$EUID" || $operator_home != /* || $operator_home == / ||
-          ! -d $operator_home ]]; then
-        finish_run internal_error locking stand_lock_error 'Stand operator home is invalid'
-    fi
-    home_info=$(stat -Lc '%u %a' -- "$operator_home") ||
-        finish_run internal_error locking stand_lock_error 'Cannot inspect the stand operator home'
-    read -r home_owner home_mode <<< "$home_info"
-    if [[ $home_owner != "$EUID" || ! $home_mode =~ ^[0-7]{3,4}$ ]] ||
-            (( (8#$home_mode & 022) != 0 )); then
-        finish_run internal_error locking stand_lock_error 'Stand operator home is unsafe'
-    fi
-    stand_lock_path=$operator_home/.fpga-stand-lock
-    mkdir -m 700 -- "$stand_lock_path" 2>/dev/null || :
-    if ! safe_dir "$stand_lock_path" || [[ $(stat -c '%u %a' -- "$stand_lock_path") != "$EUID 700" ]] ||
-            ! exec {stand_lock}< "$stand_lock_path"; then
-        finish_run internal_error locking stand_lock_error 'Cannot open a private stand lock directory'
-    fi
+    open_hardware_stand_lock ||
+        finish_run internal_error locking stand_lock_error "$hardware_lock_error"
 else
     stand_lock_path=$runs/.stand.lock
     if ! optional_file "$stand_lock_path"; then
@@ -198,13 +182,31 @@ done
 [[ -x $project/build/fpga-stage && -x $project/build/fpga-uart ]] ||
     finish_run internal_error validating stage_missing 'Build the host tools with make all'
 
-plan=$(jq -r '.[] | [.reset_before, .din, .steps] | @tsv' "$vectors")
+# Visibility lives in the backend. Only sample an operator-approved version
+# whose leading vectors exactly match the three public course examples.
+trace_count=0
+if safe_file "$run/input/manifest.json" &&
+    jq -e --slurpfile manifest "$run/input/manifest.json" --slurpfile vectors "$vectors" \
+    --slurpfile public "$project/examples/lab2/lab2_running_led.json" '
+    $manifest[0] as $job |
+    $job.kind == "sequential" and ($job.test_set | startswith("lab-")) and
+    (.lab2_sample_sets | type == "array" and index($job.test_set) != null) and
+    $vectors[0][:3] == ($public[0] | map(del(.description)))
+' "$config" >/dev/null; then
+    trace_count=3
+fi
+plan=$(jq -r '.[] | [.vector_index, .reset_before, .din, .steps] | @tsv' "$vectors")
 commands=$work/uart-commands
 (
     set -o noclobber
-    while IFS=$'\t' read -r reset din steps; do
+    while IFS=$'\t' read -r index reset din steps; do
         if [[ $reset == true ]]; then printf '%s\n' reset; fi
-        printf 'input 0%s\nstep %04x\nread\n' "${din#0x}" "$steps"
+        printf 'input 0%s\n' "${din#0x}"
+        if (( index < trace_count )); then
+            printf 'trace %04x\n' "$steps"
+        else
+            printf 'step %04x\nread\n' "$steps"
+        fi
     done <<< "$plan" > "$commands"
 ) || finish_run internal_error validating test_plan_failed 'Cannot prepare UART commands'
 
@@ -315,14 +317,33 @@ case "$stage_result" in
 esac
 publish_stage testing
 replies=$work/uart-replies
+sample_args=()
+if (( trace_count )); then
+    testing_started=${EPOCHREALTIME:-}
+    sample_args=("$output/samples" "$id" "$vectors")
+fi
 run_stage "$test_timeout" logs/test.log bash "$project/scripts/uart-job.sh" \
-    "$project/build/fpga-uart" "$uart_device" "$uart_timeout" vectors "$commands" "$replies"
+    "$project/build/fpga-uart" "$uart_device" "$uart_timeout" vectors "$commands" "$replies" "${sample_args[@]}"
 report=$work/observations.json
 if ! safe_file "$replies"; then replies=/dev/null; fi
 jq -cn --slurpfile vectors "$vectors" --rawfile replies "$replies" \
     -f "$project/scripts/observations.jq" > "$report" ||
     finish_run internal_error testing observation_read_failed 'Cannot read UART observations'
 compare_observations "$report"
+if (( trace_count )); then
+    testing_finished=${EPOCHREALTIME:-}
+    testing_us=null
+    # Bash before 5.0 has no EPOCHREALTIME. The decimal separator depends on the locale.
+    timestamp_pattern='^[0-9]{1,10}[.,][0-9]{6}$'
+    if [[ $testing_started =~ $timestamp_pattern && $testing_finished =~ $timestamp_pattern ]]; then
+        testing_us=$(( 10#${testing_finished//[.,]/} - 10#${testing_started//[.,]/} ))
+    fi
+    # Keep whole-stage timing separate from samples of the public prefix.
+    # shellcheck disable=SC2016
+    write_run_json "$output/testing.json" --arg id "$id" --argjson us "$testing_us" \
+        '{run_id:$id, testing_us:(if $us < 0 then null else $us end)}' ||
+        printf 'Cannot record testing duration\n' >&2
+fi
 case "$stage_result" in
     0) jq -e '.complete' "$report" >/dev/null ||
            finish_run board_error testing incomplete_observations 'UART did not return all observations' ;;

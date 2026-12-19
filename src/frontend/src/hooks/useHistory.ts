@@ -1,65 +1,68 @@
 import { useEffect, useState } from 'react';
-import { getLabs } from '@/api/labs';
-import { getLabSubmissions } from '@/api/submissions';
-import { SubmissionSummary } from '@/types';
+import { describeApiError, isTemporaryApiError } from '@/api/errorMessages';
+import { getHistoryPage } from '@/api/submissions';
+import { HistoryPageData } from '@/types';
 
-// Строка истории: отправка и название её лабораторной
-export interface HistoryItem {
-  submission: SubmissionSummary;
-  labTitle: string;
+export const PAGE_SIZE = 20;
+interface HistoryState {
+  page: number;
+  data: HistoryPageData | null;
+  error: string | null;
 }
 
-// Сколько последних отправок берём по каждой лабораторной
-const PER_LAB_LIMIT = 20;
-
-/*
-  Все отправки студента, от новых к старым.
-  TODO: общего списка в API пока нет, поэтому собираем его сами:
-  берём лабораторные, по каждой — её отправки, склеиваем и сортируем.
-  Когда бэкенд сделает GET /submissions, хватит одного запроса.
-*/
-export function useHistory() {
-  const [items, setItems] = useState<HistoryItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadCount, setReloadCount] = useState(0);
-
+// На странице истории достаточно одного запроса. Для активных проверок обновляем
+// только видимую страницу, сохраняя уже загруженные строки при временной ошибке.
+export function useHistory(page: number) {
+  const [state, setState] = useState<HistoryState | null>(null);
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
-    let ignore = false;
-
+    let stopped = false;
+    let timer: number | undefined;
+    let loading = false;
+    let active = false;
     const load = async () => {
+      if (stopped || loading) return;
+      loading = true;
+      window.clearTimeout(timer);
       try {
-        const labs = await getLabs();
-        // Запросы по всем лабораторным уходят одновременно, Promise.all ждёт, пока придут все
-        const perLab = await Promise.all(
-          labs.map(async (lab) => {
-            const submissions = await getLabSubmissions(lab.id, PER_LAB_LIMIT);
-            return submissions.map((submission) => ({ submission, labTitle: lab.title }));
-          }),
+        const data = await getHistoryPage(PAGE_SIZE, (page - 1) * PAGE_SIZE);
+        if (stopped) return;
+        active = data.items.some(
+          (item) => item.run_state === 'queued' || item.run_state === 'running',
         );
-        // flat() склеивает массивы лабораторных в один, сортируем от новых к старым
-        const all = perLab
-          .flat()
-          .sort(
-            (a, b) => Date.parse(b.submission.created_at) - Date.parse(a.submission.created_at),
-          );
-        if (!ignore) setItems(all);
-      } catch {
-        if (!ignore) setError('Не удалось загрузить историю');
+        setState({ page, data, error: null });
+      } catch (error) {
+        if (stopped) return;
+        active = isTemporaryApiError(error);
+        setState((previous) => ({
+          page,
+          data: active && previous?.page === page ? previous.data : null,
+          error: describeApiError(error, 'Не удалось загрузить историю'),
+        }));
+      } finally {
+        loading = false;
+        if (!stopped && active && !document.hidden) timer = window.setTimeout(load, 10000);
       }
     };
-    load();
-
-    return () => {
-      ignore = true;
+    const onVisibility = () => {
+      if (document.hidden) window.clearTimeout(timer);
+      else void load();
     };
-  }, [reloadCount]);
+    void load();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onVisibility);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onVisibility);
+    };
+  }, [page, revision]);
 
-  // Ошибку и старые данные сбрасываем здесь, в обработчике кнопки, а не в эффекте
-  const retry = () => {
-    setError(null);
-    setItems(null);
-    setReloadCount((count) => count + 1);
-  };
-
-  return { items, error, retry };
+  const current = state?.page === page ? state : null;
+  function retry() {
+    setState(null);
+    setRevision((count) => count + 1);
+  }
+  return { data: current?.data ?? null, error: current?.error ?? null, retry };
 }

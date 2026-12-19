@@ -69,14 +69,30 @@ def test_list_and_detail_use_explicit_public_fields(authenticated, lab_id):
     items = response.json()
     assert len(items) == 1
     summary = items[0]
-    assert set(summary) == {"id", "title", "description", "kind", "is_demo"}
+    assert set(summary) == {
+        "id",
+        "title",
+        "description",
+        "kind",
+        "is_demo",
+        "deadline",
+        "status",
+        "is_locked",
+        "blocked_reason",
+        "position",
+    }
     assert summary["id"] == str(lab_id)
     assert summary["kind"] == "combinational"
     assert summary["is_demo"] is True
     response = authenticated.get(f"/labs/{lab_id}")
     assert response.status_code == 200
     detail = response.json()
-    assert set(detail) == set(summary) | {"statement", "template", "interface_description"}
+    assert set(detail) == set(summary) | {
+        "statement",
+        "template",
+        "interface_description",
+        "open_examples",
+    }
     assert "module student_top" in detail["template"]
     assert "TODO" in detail["template"]
     assert "Verilog-2001" in detail["interface_description"]

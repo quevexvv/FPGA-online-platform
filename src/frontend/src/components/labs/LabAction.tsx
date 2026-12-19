@@ -1,7 +1,8 @@
 import React from 'react';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { Link } from 'react-router';
-import { LabStatus } from '@/types';
+import { LabSummary } from '@/types';
+import { labLockReason } from './labLockReason';
 
 const useStyles = makeStyles({
   // Ссылка без подчёркивания
@@ -17,29 +18,39 @@ const useStyles = makeStyles({
     color: tokens.colorStatusWarningForeground1,
   },
   blocked: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '4px',
     fontSize: '14px',
     fontWeight: '600',
-    color: tokens.colorNeutralForegroundDisabled,
+    color: tokens.colorNeutralForeground2,
+  },
+  reason: {
+    fontSize: '12px',
+    fontWeight: '400',
   },
 });
 
 interface LabActionProps {
-  status: LabStatus;
-  isLocked: boolean;
-  labId: string;
+  lab: LabSummary;
 }
 
-export const LabAction: React.FC<LabActionProps> = ({ status, isLocked, labId }) => {
+export const LabAction: React.FC<LabActionProps> = ({ lab }) => {
   const styles = useStyles();
 
-  if (isLocked) {
-    return <span className={styles.blocked}>Заблокировано</span>;
+  if (lab.is_locked) {
+    return (
+      <span className={styles.blocked}>
+        <span>Заблокировано</span>
+        <span className={styles.reason}>{labLockReason(lab.blocked_reason)}</span>
+      </span>
+    );
   }
 
-  const colorClass = status === 'completed' ? styles.green : styles.orange;
+  const colorClass = lab.status === 'passed' ? styles.green : styles.orange;
 
   return (
-    <Link to={`/labs/${labId}`} className={mergeClasses(styles.link, colorClass)}>
+    <Link to={`/labs/${lab.id}`} className={mergeClasses(styles.link, colorClass)}>
       Открыть задачу&nbsp;→
     </Link>
   );

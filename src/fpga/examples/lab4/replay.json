@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "mode": "mock",
+  "hardware_verified": false,
+  "status": "passed",
+  "code": null,
+  "observations": [
+    {"phase": "reset", "frame": 0, "expected_frame": 0},
+    {"phase": "first_before_enter", "frame": 0, "expected_frame": 0},
+    {"phase": "first_after_enter", "frame": 14084070, "expected_frame": 14084070},
+    {"phase": "overwrite_before_enter", "frame": 14084070, "expected_frame": 14084070},
+    {"phase": "overwrite_after_enter", "frame": 234865661, "expected_frame": 234865661}
+  ]
+}

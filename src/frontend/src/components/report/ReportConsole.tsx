@@ -2,6 +2,8 @@ import React from 'react';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { appTokens } from '@/theme/themes';
 import { RunStatus } from '@/types';
+import type { RunLogsView } from '@/hooks/useRunLogs';
+import { RunDiagnosticLogs } from '@/components/workspace/RunDiagnosticLogs';
 import { describeResult, resultStats } from './reportResult';
 
 const useStyles = makeStyles({
@@ -14,6 +16,9 @@ const useStyles = makeStyles({
   terminal: {
     flex: 1,
     minHeight: '200px',
+    maxHeight: '460px',
+    boxSizing: 'border-box',
+    overflowWrap: 'anywhere',
     margin: 0,
     padding: '16px 20px',
     overflowY: 'auto',
@@ -32,12 +37,13 @@ const useStyles = makeStyles({
   gap: { height: '12px' },
 });
 
-// Консоль отчёта: строка на каждый открытый тест и итоги.
-// TODO: логи сборки и прошивки появятся, когда их начнёт отдавать сервер
-export const ReportConsole: React.FC<{ run: RunStatus | null; className?: string }> = ({
-  run,
-  className,
-}) => {
+// Консоль отчёта: результаты открытых тестов, итоги и сохранённые журналы стенда.
+export const ReportConsole: React.FC<{
+  run: RunStatus | null;
+  logsState: RunLogsView;
+  className?: string;
+  statusUnavailable?: boolean;
+}> = ({ run, logsState, className, statusUnavailable = false }) => {
   const styles = useStyles();
   const isFinished = run?.state === 'finished';
   const result = describeResult(run);
@@ -48,7 +54,15 @@ export const ReportConsole: React.FC<{ run: RunStatus | null; className?: string
         Консоль
       </h2>
       <ul className={styles.terminal}>
-        {!isFinished && <li className={styles.muted}>Результаты появятся после проверки</li>}
+        {!isFinished && (
+          <li className={styles.muted}>
+            {statusUnavailable
+              ? 'Статус проверки недоступен'
+              : run?.state === 'not_started'
+                ? 'Проверка не запускалась'
+                : 'Результаты появятся после проверки'}
+          </li>
+        )}
         {isFinished &&
           run.tests.map((test) => (
             <li key={test.vector_index} className={test.match ? styles.line : styles.bad}>
@@ -70,6 +84,7 @@ export const ReportConsole: React.FC<{ run: RunStatus | null; className?: string
             </li>
           </>
         )}
+        <RunDiagnosticLogs run={run} logsState={logsState} />
       </ul>
     </section>
   );

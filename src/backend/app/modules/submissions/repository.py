@@ -7,8 +7,12 @@ from sqlalchemy.orm import Session
 from app.modules.submissions.models import Submission
 
 
-def create(db: Session, user_id: UUID, lab_id: UUID, source_code: str) -> Submission:
-    submission = Submission(user_id=user_id, lab_id=lab_id, source_code=source_code)
+def create(
+    db: Session, user_id: UUID, lab_id: UUID, source_code: str, language: str = "verilog"
+) -> Submission:
+    submission = Submission(
+        user_id=user_id, lab_id=lab_id, source_code=source_code, language=language
+    )
     db.add(submission)
     db.flush()
     return submission

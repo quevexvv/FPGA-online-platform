@@ -1,38 +1,44 @@
 import { useEffect, useState } from 'react';
+import { describeApiError } from '@/api/errorMessages';
 import { getLatestSubmission } from '@/api/submissions';
 import { SubmissionDetail } from '@/types';
 
 interface LatestState {
-  labId: string | undefined; // к какой лабораторной относятся данные ниже
+  labId: string | undefined;
   submission: SubmissionDetail | null;
   isLoaded: boolean;
+  error: string | null;
+}
+function emptyState(labId: string | undefined): LatestState {
+  return { labId, submission: null, isLoaded: false, error: null };
 }
 
-// Последнее отправленное решение: чтобы после перезагрузки страницы вернуть код и статус проверки
+// Пустая история и ошибка её загрузки — разные состояния.
 export function useLatestSubmission(labId: string | undefined) {
-  const [state, setState] = useState<LatestState>({ labId, submission: null, isLoaded: false });
-
+  const [state, setState] = useState<LatestState>(() => emptyState(labId));
+  const [reloadCount, setReloadCount] = useState(0);
   useEffect(() => {
     if (!labId) return;
     let ignore = false;
-
     getLatestSubmission(labId)
       .then((submission) => {
-        if (!ignore) setState({ labId, submission, isLoaded: true });
+        if (!ignore) setState({ ...emptyState(labId), submission, isLoaded: true });
       })
-      .catch(() => {
-        // Не получилось — не страшно: студент просто начнёт с шаблона
-        if (!ignore) setState({ labId, submission: null, isLoaded: true });
+      .catch((error: unknown) => {
+        if (!ignore)
+          setState({
+            ...emptyState(labId),
+            error: describeApiError(error, 'Не удалось загрузить последнюю отправку'),
+          });
       });
-
     return () => {
       ignore = true;
     };
-  }, [labId]);
-
-  const isCurrent = state.labId === labId;
-  return {
-    submission: isCurrent ? state.submission : null,
-    isLoaded: isCurrent && state.isLoaded,
+  }, [labId, reloadCount]);
+  const retry = () => {
+    setState(emptyState(labId));
+    setReloadCount((count) => count + 1);
   };
+  const current = state.labId === labId ? state : emptyState(labId);
+  return { ...current, retry };
 }

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    published_tests_dir: Path | None = None
     app_name: str = "FPGA Online Platform API"
     app_env: Literal["development", "test", "production"] = "development"
     database_url: str = "sqlite:///./fpga-local.sqlite3"

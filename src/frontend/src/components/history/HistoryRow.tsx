@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { makeStyles, mergeClasses, Spinner, tokens } from '@fluentui/react-components';
+import React from 'react';
+import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import {
   Checkmark12Filled,
   Clock12Regular,
@@ -8,10 +8,8 @@ import {
   Warning12Filled,
 } from '@fluentui/react-icons';
 import { Link } from 'react-router';
-import { getSubmissionRun } from '@/api/submissions';
 import { ResultTone, shortResult } from '@/components/report/reportResult';
-import { HistoryItem } from '@/hooks/useHistory';
-import { RunStatus } from '@/types';
+import { HistoryItem } from '@/types';
 
 const useStyles = makeStyles({
   cell: {
@@ -79,31 +77,6 @@ const toneIcons: Record<ResultTone, React.ReactNode> = {
   pending: <Clock12Regular />,
 };
 
-// Статус одной проверки: загружаем один раз, без опроса.
-// Иначе каждая строка «в очереди» дёргала бы сервер раз в несколько секунд
-function useRunOnce(submissionId: string) {
-  const [state, setState] = useState<{ run: RunStatus | null; failed: boolean }>({
-    run: null,
-    failed: false,
-  });
-
-  useEffect(() => {
-    let ignore = false;
-    getSubmissionRun(submissionId)
-      .then((run) => {
-        if (!ignore) setState({ run, failed: false });
-      })
-      .catch(() => {
-        if (!ignore) setState({ run: null, failed: true });
-      });
-    return () => {
-      ignore = true;
-    };
-  }, [submissionId]);
-
-  return state;
-}
-
 // «24.10.2026 18:40»
 function formatDateTime(isoDate: string): string {
   return new Date(isoDate)
@@ -117,37 +90,42 @@ function formatDateTime(isoDate: string): string {
     .replace(',', '');
 }
 
-// Строка таблицы истории. Статус проверки догружается сам, остальное есть сразу
-export const HistoryRow: React.FC<{ item: HistoryItem }> = ({ item }) => {
+export const HistoryRow: React.FC<{ item: HistoryItem; page: number; base: string }> = ({
+  item,
+  page,
+  base,
+}) => {
   const styles = useStyles();
-  const { run, failed } = useRunOnce(item.submission.id);
-  const result = run ? shortResult(run) : null;
-  const tone: ResultTone = result?.tone ?? 'pending';
-
+  const { tone, title } = shortResult(item);
   return (
     <tr>
-      <td className={styles.cell}>{formatDateTime(item.submission.created_at)}</td>
-      <td className={mergeClasses(styles.cell, styles.lab)}>{item.labTitle}: student_top.v</td>
-      <td className={styles.cell}>
-        {result && (
-          <span className={mergeClasses(styles.badge, styles[`${tone}Badge`])}>
-            {toneIcons[tone]}
-            {result.title}
-          </span>
-        )}
-        {!result && !failed && <Spinner size="extra-tiny" aria-label="Загружаем статус" />}
-        {failed && <span className={styles.muted}>Статус не загрузился</span>}
+      <td className={styles.cell}>{formatDateTime(item.created_at)}</td>
+      <td className={mergeClasses(styles.cell, styles.lab)}>
+        {item.lab_title}
+        <div className={styles.muted}>
+          {item.language === 'verilog' ? 'Verilog' : 'SystemVerilog'}
+          {item.is_trial && ' · Пробный запуск'}
+        </div>
       </td>
       <td className={styles.cell}>
-        {run?.state === 'finished' && run.elapsed_seconds > 0 ? (
-          `${Math.round(run.elapsed_seconds)} сек`
+        <span className={mergeClasses(styles.badge, styles[`${tone}Badge`])}>
+          {toneIcons[tone]}
+          {title}
+        </span>
+        {item.hardware_verified && <div className={styles.muted}>Проверено на плате</div>}
+        {item.error_code && <div className={styles.muted}>{item.error_code}</div>}
+      </td>
+      <td className={styles.cell}>
+        {item.run_state === 'finished' && item.elapsed_seconds > 0 ? (
+          `${Math.round(item.elapsed_seconds)} сек`
         ) : (
           <span className={styles.muted}>—</span>
         )}
       </td>
       <td className={styles.cell}>
         <Link
-          to={`/history/${item.submission.id}`}
+          to={base + '/' + item.id}
+          state={{ page, title: item.lab_title }}
           className={mergeClasses(styles.link, styles[`${tone}Link`])}
         >
           Просмотреть полный отчёт

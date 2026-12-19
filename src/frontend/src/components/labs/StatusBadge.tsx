@@ -13,7 +13,7 @@ const useStyles = makeStyles({
     fontSize: '12px',
     fontWeight: '700',
   },
-  completed: {
+  passed: {
     backgroundColor: tokens.colorStatusSuccessBackground1,
     color: tokens.colorStatusSuccessForeground1,
   },
@@ -29,7 +29,7 @@ const useStyles = makeStyles({
 
 // Подпись для каждого статуса
 const labels: Record<LabStatus, string> = {
-  completed: 'Выполнено',
+  passed: 'Выполнено',
   in_progress: 'В работе',
   not_started: 'Не начато',
 };

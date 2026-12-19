@@ -2,6 +2,8 @@
 set -euo pipefail
 
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+# shellcheck source=scripts/hdl-source.sh
+source "$project/scripts/hdl-source.sh"
 input=$1
 work=$2
 run_id=$3
@@ -31,21 +33,29 @@ jq -e --arg kind manifest --arg run_id "$run_id" -f "$project/scripts/contract.j
 
 test_set=$(jq -r '.test_set' <<< "$manifest")
 kind=$(jq -r '.kind' <<< "$manifest")
+language=$(jq -r '.language // "verilog"' <<< "$manifest")
 vectors=$project/testsets/$test_set.json
+published=false
 if [[ $mode == mock ]]; then
     case "$test_set:$kind" in
         counter-v1:sequential|combinational-v1:combinational) ;;
         mock-uart-error-v1:sequential) vectors=$project/testsets/counter-v1.json ;;
         *) invalid 'unknown or incompatible mock model' ;;
     esac
+elif [[ $test_set == lab-* ]]; then
+    [[ $test_set =~ ^lab-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] ||
+        invalid 'invalid published test set ID'
+    published=true
 fi
-[[ -f $vectors && ! -L $vectors ]] || invalid 'unknown test set'
-if ! jq -es -f "$project/scripts/test-set.jq" "$vectors" >/dev/null; then
-    echo 'prepare-job: installed test set is malformed' >&2
-    exit 1
-fi
-if [[ $kind == combinational ]] && ! jq -e 'all(.[]; .steps == 0)' "$vectors" >/dev/null; then
-    invalid 'combinational jobs require zero-step vectors'
+if [[ $published == false ]]; then
+    [[ -f $vectors && ! -L $vectors ]] || invalid 'unknown test set'
+    if ! jq -es -f "$project/scripts/test-set.jq" "$vectors" >/dev/null; then
+        echo 'prepare-job: installed test set is malformed' >&2
+        exit 1
+    fi
+    if [[ $kind == combinational ]] && ! jq -e 'all(.[]; .steps == 0)' "$vectors" >/dev/null; then
+        invalid 'combinational jobs require zero-step vectors'
+    fi
 fi
 
 source_list=$(jq -r '.sources[]' <<< "$manifest")
@@ -58,11 +68,10 @@ for path in "${sources[@]}"; do
     source_bytes=$(stat -c %s -- "$input/$path")
     total_bytes=$((total_bytes + source_bytes))
     (( total_bytes <= 65536 )) || invalid 'sources exceed 65536 bytes in total'
-    if LC_ALL=C grep -Eq '`[[:space:]]*include|[$]readmem[bh]' "$input/$path"; then
-        invalid_hdl "external file references are unsupported: $path"
-    elif [[ $? -ne 1 ]]; then
+    check_hdl_source "$input/$path" || {
+        [[ $? == 3 ]] && invalid_hdl "external file references are unsupported: $path"
         exit 1
-    fi
+    }
     source_files+=("$input/$path")
 done
 file_count=$(find -P "$input" -type f -printf x | wc -c)
@@ -72,6 +81,9 @@ if [[ $mode == mock ]]; then
     cp -- "$vectors" "$work/test-set.json"
     exit 0
 fi
+if [[ $published == true ]]; then
+    bash "$project/scripts/copy-published-test-set.sh" "$test_set" "$kind" "$work/test-set.json"
+fi
 
 wrapper=(fpga_wrapper dut_control clock_burst uart_service uart_commands uart_rx uart_tx)
 wrapper_files=()
@@ -80,6 +92,8 @@ for module in "${wrapper[@]}"; do
 done
 compiler=${IVERILOG:-iverilog}
 command -v "$compiler" >/dev/null || { echo 'prepare-job: Icarus Verilog is missing' >&2; exit 1; }
+standard=-g2001
+if [[ $language == systemverilog ]]; then standard=-g2012; fi
 # Read the elaborated port declarations. Keep the generated program as data.
 netlist=$(mktemp -- "$work/.ports.XXXXXXXX")
 trap 'rm -f -- "$netlist"' EXIT
@@ -87,7 +101,7 @@ compile_status=0
 (
     ulimit -f 16384
     exec env -i PATH="$PATH" LC_ALL=C timeout -k 2s 10s "$compiler" \
-        -g2001 -DSYNTHESIS -t vvp -o "$netlist" -s fpga_wrapper \
+        "$standard" -DSYNTHESIS -t vvp -o "$netlist" -s fpga_wrapper \
         "${wrapper_files[@]}" "${source_files[@]}" >/dev/null 2>&1
 ) || compile_status=$?
 case "$compile_status" in
@@ -125,11 +139,15 @@ fi
 mkdir -- "$work/hdl" "$work/quartus"
 cp -- "${wrapper_files[@]}" "$work/hdl/"
 cp -- "$project/quartus/wrapper_base.qsf" "$project/quartus/wrapper.sdc" "$work/quartus/"
-cp -- "$vectors" "$work/test-set.json"
+if [[ $published == false ]]; then
+    cp -- "$vectors" "$work/test-set.json"
+fi
 printf '%s\n' 'QUARTUS_VERSION = "23.1"' 'PROJECT_REVISION = "job"' > "$work/quartus/job.qpf"
 {
     printf '%s\n' 'source wrapper_base.qsf' 'set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files'
     for path in "${sources[@]}"; do
-        printf 'set_global_assignment -name VERILOG_FILE ../../input/%s\n' "$path"
+        assignment=VERILOG_FILE
+        if [[ $path == *.sv ]]; then assignment=SYSTEMVERILOG_FILE; fi
+        printf 'set_global_assignment -name %s ../../input/%s\n' "$assignment" "$path"
     done
 } > "$work/quartus/job.qsf"

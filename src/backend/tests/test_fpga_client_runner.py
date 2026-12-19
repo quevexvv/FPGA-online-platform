@@ -7,14 +7,17 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from booking_support import open_test_window
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.config import Settings, get_settings
+from app.db.session import create_database_engine
 from app.integrations.fpga.client import DispatcherClient, DispatchError
-from app.integrations.fpga.delivery import deliver_package
+from app.integrations.fpga.delivery import deliver_package, delivery_lock
 from app.integrations.fpga.package import LabBindings, LabTarget, prepare_package
 from app.integrations.fpga.runner import advance_run, main, sync_run
+from app.integrations.fpga.worker import queue_step
 from app.main import create_app
 from app.modules.labs.seed import DEMO_LAB_ID, seed_demo
 from app.modules.runs.models import Run
@@ -53,6 +56,7 @@ def saved(tmp_path):
         }
         assert http.post("/auth/register", json=account).status_code == 201
         login = http.post("/auth/login", json={k: account[k] for k in ("email", "password")}).json()
+        open_test_window(http)
         response = http.post(
             f"/labs/{DEMO_LAB_ID}/submissions",
             headers={"X-CSRF-Token": login["csrf_token"]},
@@ -162,7 +166,7 @@ def test_process_failures_are_bounded_and_do_not_leak_stderr(tmp_path, jobs, bod
 
 def test_response_identity_is_checked(tmp_path, jobs):
     other_id = uuid4()
-    receipt = {'schema_version': 1, 'run_id': str(other_id), 'disposition': 'accepted'}
+    receipt = {"schema_version": 1, "run_id": str(other_id), "disposition": "accepted"}
     path = script(tmp_path, f"print({json.dumps(receipt)!r})")
     with pytest.raises(DispatchError, match="different run ID"):
         DispatcherClient(path, jobs).submit(uuid4(), "hardware")
@@ -193,7 +197,7 @@ class FakeDispatcher:
         self.submits = 0
         self.lose_ack = False
 
-    def submit(self, run_id, mode):
+    def submit(self, run_id, mode, *, cutoff_us=None):
         self.submits += 1
         run = self.jobs_root / "runs" / str(run_id)
         run.mkdir(exist_ok=True)
@@ -262,11 +266,14 @@ def test_real_mock_dispatcher_to_database_to_owned_http_result(saved, jobs):
         run.mode = "mock"
         configure_public_vectors(db, run_id, [0])
         db.commit()
+    endpoint = f"/submissions/{submission_id}/run"
+    assert http.get(endpoint).json()["state"] == "queued"
     deliver_package(package, jobs)
     client = DispatcherClient(FPGA / "bin/fpga-dispatch", jobs, launch="manual")
     assert client.submit(run_id, "mock").disposition == "accepted"
     assert client.submit(run_id, "mock").disposition == "existing"
     assert sync_run(engine, client, run_id) == "running"
+    assert http.get(endpoint).json()["stage"] == "dispatch"
     run_path = jobs / "runs" / str(run_id)
     subprocess.run(
         [
@@ -284,13 +291,30 @@ def test_real_mock_dispatcher_to_database_to_owned_http_result(saved, jobs):
         timeout=30,
     )
     assert sync_run(engine, client, run_id) == "finished"
-    response = http.get(f"/submissions/{submission_id}/run")
+    response = http.get(endpoint)
     data = response.json()
     assert data["result_status"] == "passed" and data["hardware_verified"] is False
     assert data["mode"] == "mock"
     assert data["summary"]["executed"] > 0
     assert [item["vector_index"] for item in data["tests"]] == [0]
     assert "logs" not in data and str(jobs) not in response.text
+    # The operator calls cleanup only after the backend has saved the result.
+    cleanup = subprocess.run(
+        [str(client.executable), "cleanup", "--run-id", str(run_id)],
+        env=client.environment,
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert json.loads(cleanup.stdout) == {
+        "schema_version": 1,
+        "run_id": str(run_id),
+        "state": "cleaned",
+    }
+    assert not (run_path / "output").exists()
+    assert client.submit(run_id, "mock").disposition == "existing"
+    assert advance_run(engine, client, bindings, run_id, [0]) == "finished"
+    assert http.get(endpoint).json() == data
     account = {
         "email": "other@example.com",
         "full_name": "Other",
@@ -298,7 +322,7 @@ def test_real_mock_dispatcher_to_database_to_owned_http_result(saved, jobs):
     }
     http.post("/auth/register", json=account)
     http.post("/auth/login", json={k: account[k] for k in ("email", "password")})
-    assert http.get(f"/submissions/{submission_id}/run").status_code == 404
+    assert http.get(endpoint).status_code == 404
 
 
 @pytest.mark.skipif(
@@ -356,3 +380,146 @@ else:
     finally:
         get_settings.cache_clear()
     assert http.get(f"/submissions/{submission_id}/run").json()["state"] == "running"
+
+
+def test_queue_resumes_first_submission_before_dispatching_second(saved, jobs):
+    http, engine, first, _, bindings, settings = saved
+    login = http.post(
+        "/auth/login", json={"email": "runner@example.com", "password": "Strong password 123"}
+    ).json()
+    new_submission = http.post(
+        f"/labs/{DEMO_LAB_ID}/submissions",
+        headers={"X-CSRF-Token": login["csrf_token"]},
+        json={"source_code": "module next; endmodule"},
+    )
+    assert new_submission.status_code == 201
+    second = UUID(http.get(f"/submissions/{new_submission.json()['id']}/run").json()["run_id"])
+    client = FakeDispatcher(jobs, first)
+    with delivery_lock(jobs / ".backend-queue.lock", 0), pytest.raises(TimeoutError):
+        queue_step(engine, client, bindings)
+    assert client.submits == 0
+    client.lose_ack = True
+    with pytest.raises(DispatchError):
+        queue_step(engine, client, bindings)
+    restarted = create_database_engine(settings)
+    try:
+        assert not (jobs / "runs" / str(second)).exists()
+        assert queue_step(restarted, client, bindings) == (first, "running")
+        assert queue_step(restarted, client, bindings) == (first, "running")
+        client.snapshot, client.report = finished(first)
+        assert queue_step(restarted, client, bindings) == (first, "finished")
+        assert not (jobs / "runs" / str(second)).exists()
+        client.snapshot, client.report = finished(second)
+        assert queue_step(restarted, client, bindings) == (second, "finished")
+        assert queue_step(restarted, client, bindings) is None
+        assert client.submits == 3  # Includes the idempotent retry after the lost receipt.
+    finally:
+        restarted.dispose()
+
+
+@pytest.mark.parametrize("already_admitted", [False, True])
+def test_window_end_drops_waiter_but_recovers_accepted_run(saved, jobs, already_admitted):
+    from datetime import timedelta
+
+    from app.modules.bookings.models import Booking
+
+    http, engine, run_id, submission, bindings, _ = saved
+    client = FakeDispatcher(jobs, run_id)
+    if already_admitted:
+        client.lose_ack = True
+        with pytest.raises(DispatchError):
+            advance_run(engine, client, bindings, run_id)
+        client.snapshot, client.report = finished(run_id)
+    with http.app.state.session_factory() as db, db.begin():
+        booking = db.scalar(select(Booking))
+        booking.starts_at -= timedelta(hours=1)
+        booking.ends_at -= timedelta(hours=1)
+    assert queue_step(engine, client, bindings) == (run_id, "finished")
+    data = http.get(f"/submissions/{submission}/run").json()
+    assert data["result_status"] == ("passed" if already_admitted else "window_closed")
+    assert data["hardware_verified"] == already_admitted
+    assert client.submits == int(already_admitted)
+    assert queue_step(engine, client, bindings) is None
+
+
+def test_live_logs_owned_bounded_and_retained_after_cleanup(saved, jobs):
+    http, engine, run_id, submission, bindings, _ = saved
+    path = f"/submissions/{submission}/logs"
+    client = FakeDispatcher(jobs, run_id)
+    assert http.get(path).json()["build"] is None
+    advance_run(engine, client, bindings, run_id)
+    logdir = jobs / "runs" / str(run_id) / "output" / "logs"
+    logdir.mkdir(parents=True)
+    (logdir / "build.log").write_text("old line\n" * 4000 + "Error at /srv/private/top.v:4\n")
+    (logdir / "program.log").symlink_to(logdir / "build.log")
+    advance_run(engine, client, bindings, run_id)
+    data = http.get(path).json()
+    assert data["build"].startswith("[…]") and "Error at [path]" in data["build"]
+    assert len(data["build"]) < 17000 and "/srv/" not in data["build"] and data["program"] is None
+    (logdir / "program.log").unlink()
+    (logdir / "program.log").write_text("Programming done\n")
+    client.snapshot, client.report = finished(run_id)
+    advance_run(engine, client, bindings, run_id)
+    shutil.rmtree(logdir)
+    assert http.get(path).json()["program"] == "Programming done\n"
+    account = {"email": "peer@example.com", "full_name": "Peer", "password": "Strong password 456"}
+    http.post("/auth/register", json=account)
+    http.post("/auth/login", json={k: account[k] for k in ("email", "password")})
+    assert http.get(path).status_code == 404
+
+
+def test_busy_requeues_once_and_cleanup_follows_durable_result(saved, jobs):
+    from app.integrations.fpga.worker import cleanup_step
+    from app.modules.runs.models import PendingCleanup
+
+    http, engine, run_id, submission, bindings, _ = saved
+    path = f"/submissions/{submission}/run"
+    assert http.get(path).json()["queue_position"] == 1
+    client = FakeDispatcher(jobs, run_id)
+    advance_run(engine, client, bindings, run_id)
+    status, report = finished(run_id)
+    client.snapshot = status.model_copy(update={"result_status": "busy"})
+    client.report = ExecutorResult.model_validate(
+        {
+            **report.model_dump(),
+            "status": "busy",
+            "hardware_verified": False,
+            "observations": [],
+            "summary": {"passed": 0, "failed": 0, "planned": 0, "executed": 0},
+            "error": {"stage": "locking", "code": "busy", "message": "Board is busy"},
+        }
+    )
+    assert advance_run(engine, client, bindings, run_id) == "finished"
+    next_run = http.get(path).json()
+    assert next_run["run_id"] != str(run_id) and next_run["queue_position"] == 1
+    assert advance_run(engine, client, bindings, run_id) == "finished"
+    assert http.get(path).json()["run_id"] == next_run["run_id"]
+    cleaned = []
+    client.cleanup = cleaned.append
+    cleanup_step(engine, client)
+    assert cleaned == [run_id]
+    with http.app.state.session_factory() as db:
+        assert db.get(Run, run_id).result_snapshot["status"] == "busy"
+        assert db.get(PendingCleanup, run_id) is None
+
+
+def test_systemverilog_submission_delivery_and_download(saved, jobs):
+    http, engine, _, _, bindings, _ = saved
+    token = http.get("/auth/csrf").json()["csrf_token"]
+    source = "module student_top; logic q; endmodule"
+    response = http.post(
+        f"/labs/{DEMO_LAB_ID}/submissions",
+        json={"source_code": source, "language": "systemverilog"},
+        headers={"X-CSRF-Token": token},
+    )
+    assert response.status_code == 201, response.text
+    path = response.headers["location"]
+    assert http.get(path).json()["language"] == "systemverilog"
+    assert ".sv" in http.get(path + "/source").headers["content-disposition"]
+    run = UUID(http.get(path + "/run").json()["run_id"])
+    with http.app.state.session_factory() as db:
+        package = prepare_package(db, run, bindings)
+    assert package.manifest["schema_version"] == 2
+    delivered = deliver_package(package, jobs)
+    assert (delivered.path / "src/student_top.sv").read_text() == source
+    assert deliver_package(package, jobs).disposition == "existing_upload"

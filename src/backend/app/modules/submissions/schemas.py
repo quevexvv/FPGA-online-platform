@@ -1,15 +1,21 @@
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.modules.runs.schemas import Outcome
+
 MAX_SOURCE_BYTES = 64 * 1024
+
+
+Language = Literal["verilog", "systemverilog"]
 
 
 class SubmissionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    language: Language = "verilog"
     source_code: Annotated[str, Field(strict=True, min_length=1, max_length=MAX_SOURCE_BYTES)]
 
     @field_validator("source_code")
@@ -44,4 +50,26 @@ class SubmissionSummary(BaseModel):
 
 
 class SubmissionDetail(SubmissionSummary):
+    language: Language
     source_code: str
+
+
+class SubmissionHistoryItem(SubmissionSummary):
+    language: Language
+    is_trial: bool
+    run_id: UUID | None
+    hardware_verified: bool
+    error_code: Outcome | Literal["window_closed"] | None
+    lab_title: str
+    run_state: Literal["not_started", "queued", "running", "finished"]
+    result_status: Outcome | Literal["window_closed"] | None
+    elapsed_seconds: float
+    open_passed: int | None
+    open_total: int | None
+    total_passed: int | None
+    total_tests: int | None
+
+
+class SubmissionHistoryPage(BaseModel):
+    items: list[SubmissionHistoryItem]
+    total: int

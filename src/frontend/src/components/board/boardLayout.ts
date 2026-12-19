@@ -1,4 +1,4 @@
-import { RunTest } from '@/types';
+import type { OpenExample, RunTest } from '@/types';
 
 // Раскладка платы Terasic C5G на картинке fpga-board.svg.
 // Координаты взяты из самой картинки, поэтому работают в её системе: 652 × 455
@@ -66,6 +66,18 @@ export interface BoardState {
   dout: number;
   expected: number;
   mask: number; // 1 — бит проверяется, 0 — его значение не важно
+}
+
+// Для открытого примера измеренного выхода ещё нет.
+export type ExpectedState = Omit<BoardState, 'dout'> & { dout: null };
+
+export function boardStateFromExample(example: OpenExample): ExpectedState {
+  return {
+    din: parseHex(example.din),
+    dout: null,
+    expected: parseHex(example.expected_dout),
+    mask: parseHex(example.mask),
+  };
 }
 
 export function boardStateFromTest(test: RunTest): BoardState {

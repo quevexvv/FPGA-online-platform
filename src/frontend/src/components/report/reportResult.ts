@@ -1,6 +1,6 @@
 import { boardStateFromTest, mismatchedLeds } from '@/components/board/boardLayout';
 import { stageLabels } from '@/components/workspace/runProgress';
-import { RunStatus } from '@/types';
+import { HistoryItem, RunStatus } from '@/types';
 
 // Настроение итога: от него зависят значок и цвета карточки
 export type ResultTone = 'success' | 'warning' | 'error' | 'info' | 'pending';
@@ -31,7 +31,14 @@ export function describeResult(run: RunStatus | null): ResultText {
     return { tone: 'info', title: 'Проверка не запускалась', description: '' };
   }
   if (run.state === 'queued') {
-    return { tone: 'pending', title: 'Решение в очереди', description: inProgress };
+    return {
+      tone: 'pending',
+      title:
+        run.queue_position === null
+          ? 'Решение в очереди'
+          : 'Место в очереди — ' + run.queue_position,
+      description: inProgress,
+    };
   }
   if (run.state === 'running') {
     const stage = run.stage ? stageLabels[run.stage] : 'Проверка';
@@ -43,21 +50,21 @@ export function describeResult(run: RunStatus | null): ResultText {
       return {
         tone: 'success',
         title: 'Все проверки пройдены',
-        description: 'Решение верно на всех входных значениях.',
+        description: 'Результаты совпали с эталоном во всех выполненных тестах.',
       };
     case 'mismatch':
       // Открытые тесты прошли, значит, не прошли только скрытые
-      if (run.tests.every((test) => test.match)) {
+      if (run.tests.length > 0 && run.tests.every((test) => test.match)) {
         return {
           tone: 'warning',
-          title: 'Открытые примеры пройдены, но дополнительные проверки нет',
-          description: 'Решение работает не для всех входных значений.',
+          title: 'Не пройдены дополнительные проверки',
+          description: 'Во всех открытых тестах результаты совпали с эталоном.',
         };
       }
       return {
         tone: 'warning',
         title: 'Результат не совпал с ожидаемым',
-        description: `Сборка и прошивка прошли. ${firstMismatch(run)}`,
+        description: firstMismatch(run) || 'Для этой попытки нет открытых результатов.',
       };
     case 'build_error':
       return {
@@ -76,6 +83,12 @@ export function describeResult(run: RunStatus | null): ResultText {
         tone: 'info',
         title: 'Проблема при прошивке или обмене со стендом',
         description: `${NOT_YOUR_FAULT} Показаны данные, полученные до сбоя.`,
+      };
+    case 'window_closed':
+      return {
+        tone: 'info',
+        title: 'Время для запуска истекло',
+        description: 'Проверка не началась. Выберите доступное время для новой отправки.',
       };
     case 'busy':
       return {
@@ -125,34 +138,35 @@ export function resultStats(run: RunStatus | null): ResultStat[] {
   return stats;
 }
 
-// Короткий итог для таблицы истории: «Несовпадение тестов (LEDR3 не сошёлся)»
-export function shortResult(run: RunStatus): ResultText {
-  const tone = describeResult(run).tone;
-  const text = (title: string) => ({ tone, title, description: '' });
-
-  if (run.state === 'not_started') return text('Не запускалась');
-  if (run.state === 'queued') return text('В очереди');
-  if (run.state === 'running') return text(run.stage ? stageLabels[run.stage] : 'Проверка');
-
-  switch (run.result_status) {
+// Итог попытки показываем отдельно от признака проверки на плате.
+export function shortResult(item: HistoryItem): Pick<ResultText, 'tone' | 'title'> {
+  if (item.run_state === 'not_started') return { title: 'Не запускалась', tone: 'info' };
+  if (item.run_state === 'queued') return { title: 'В очереди', tone: 'pending' };
+  if (item.run_state === 'running') return { title: 'Идёт проверка', tone: 'pending' };
+  switch (item.result_status) {
     case 'passed':
-      return text('Успешно (все тесты пройдены)');
-    case 'mismatch': {
-      const failed = run.tests.find((test) => !test.match);
-      if (!failed) return text('Не пройдены дополнительные проверки');
-      const names = mismatchedLeds(boardStateFromTest(failed));
-      const verb = names.length === 1 ? 'не сошёлся' : 'не сошлись';
-      return text(`Несовпадение тестов (${names.join(', ')} ${verb})`);
-    }
+      return { title: 'Все тесты пройдены', tone: 'success' };
+    case 'mismatch':
+      return {
+        title:
+          item.open_total !== null && item.open_total > 0 && item.open_passed === item.open_total
+            ? 'Не пройдены дополнительные проверки'
+            : 'Результат не совпал',
+        tone: 'warning',
+      };
     case 'build_error':
-      return text('Ошибка сборки');
+      return { title: 'Ошибка сборки', tone: 'error' };
     case 'invalid_input':
-      return text('Неверный формат кода');
+      return { title: 'Неверный формат кода', tone: 'error' };
     case 'board_error':
-      return text('Сбой оборудования');
+      return { title: 'Сбой оборудования', tone: 'info' };
+    case 'window_closed':
+      return { title: 'Время для запуска истекло', tone: 'info' };
     case 'busy':
-      return text('Стенд был занят');
+      return { title: 'Стенд был занят', tone: 'info' };
+    case 'internal_error':
+      return { title: 'Сбой платформы', tone: 'info' };
     default:
-      return text('Сбой платформы');
+      return { title: 'Нет результата', tone: 'info' };
   }
 }

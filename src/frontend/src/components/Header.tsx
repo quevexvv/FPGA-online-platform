@@ -1,10 +1,15 @@
-import React from 'react';
-import { Button, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
+import React, { useState } from 'react';
 import {
-  SignOut24Regular,
-  WeatherMoon24Regular,
-  WeatherSunny24Regular,
-} from '@fluentui/react-icons';
+  Button,
+  makeStyles,
+  mergeClasses,
+  MessageBar,
+  MessageBarBody,
+  tokens,
+} from '@fluentui/react-components';
+import { SignOut24Regular } from '@fluentui/react-icons';
+import { ThemeToggle } from '@/components/ThemeToggle';
+import { ProfileDialog } from '@/components/profile/ProfileDialog';
 import { useAuth } from '@/auth/AuthContext';
 import { NavLink } from 'react-router';
 
@@ -19,23 +24,6 @@ const useStyles = makeStyles({
     backgroundColor: tokens.colorNeutralBackground1,
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
     flexShrink: 0,
-  },
-  // Имя и группа друг под другом
-  userInfo: {
-    display: 'flex',
-    flexDirection: 'column',
-    // Имя не сжимается и не переносится на вторую строку
-    flexShrink: 0,
-    whiteSpace: 'nowrap',
-  },
-  userText: {
-    fontSize: '15px',
-    fontWeight: '600',
-    color: tokens.colorNeutralForeground1,
-  },
-  groupText: {
-    fontSize: '12px',
-    color: tokens.colorNeutralForeground2,
   },
   navContainer: {
     display: 'flex',
@@ -86,55 +74,82 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ isDarkMode, onThemeToggle }) => {
   const styles = useStyles();
   const { user, signOut } = useAuth();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  const handleSignOut = async () => {
+    if (isSigningOut) return;
+    setIsSigningOut(true);
+    setLogoutError(null);
+    try {
+      await signOut();
+    } catch {
+      setLogoutError('Не удалось подтвердить выход. Проверьте соединение и повторите попытку.');
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   // Вкладки шапки: адрес страницы и подпись
-  const navItems = [
-    { to: '/labs', label: 'Лабораторные' },
-    { to: '/workspace', label: 'Рабочее пространство' },
-    { to: '/booking', label: 'Бронь' },
-    { to: '/history', label: 'История' },
-  ];
+  const navItems =
+    user?.role === 'teacher'
+      ? [
+          { to: '/teacher/groups', label: 'Группы' },
+          { to: '/teacher/labs', label: 'Мои лабораторные' },
+          { to: '/teacher/board', label: 'Стенд' },
+          { to: '/teacher/history', label: 'История' },
+        ]
+      : [
+          { to: '/labs', label: 'Лабораторные' },
+          { to: '/workspace', label: 'Рабочее пространство' },
+          { to: '/booking', label: 'Бронь' },
+          { to: '/history', label: 'История' },
+        ];
 
   return (
-    <header className={styles.header}>
-      <div className={styles.userInfo}>
-        <span className={styles.userText}>{user?.full_name}</span>
-        {/* Группы может не быть: у преподавателя или если студент её не указал */}
-        {user?.group && <span className={styles.groupText}>{user.group}</span>}
-      </div>
+    <>
+      <header className={styles.header}>
+        {user && <ProfileDialog key={user.id} user={user} disabled={isSigningOut} />}
 
-      {/* Навигация сразу после имени */}
-      <nav className={styles.navContainer}>
-        {navItems.map((item) => (
-          // NavLink сам знает, открыта ли его страница, и передаёт это в isActive
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={({ isActive }) =>
-              mergeClasses(styles.navLink, isActive ? styles.navLinkActive : styles.navLinkInactive)
-            }
-          >
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
+        {/* Навигация сразу после имени */}
+        <nav className={styles.navContainer}>
+          {navItems.map((item) => (
+            // NavLink сам знает, открыта ли его страница, и передаёт это в isActive
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                mergeClasses(
+                  styles.navLink,
+                  isActive ? styles.navLinkActive : styles.navLinkInactive,
+                )
+              }
+            >
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
 
-      {/* Кнопки темы и выхода в правом углу */}
-      <div className={styles.rightSection}>
-        <Button
-          appearance="subtle"
-          icon={isDarkMode ? <WeatherSunny24Regular /> : <WeatherMoon24Regular />}
-          onClick={onThemeToggle}
-          aria-label="Сменить тему"
-        />
-        <Button
-          appearance="subtle"
-          icon={<SignOut24Regular />}
-          onClick={signOut}
-          aria-label="Выйти"
-          title="Выйти"
-        />
-      </div>
-    </header>
+        {/* Кнопки темы и выхода в правом углу */}
+        <div className={styles.rightSection}>
+          <ThemeToggle isDarkMode={isDarkMode} onThemeToggle={onThemeToggle} />
+          <Button
+            appearance="subtle"
+            icon={<SignOut24Regular />}
+            data-leave-editor
+            onClick={handleSignOut}
+            disabled={isSigningOut}
+            type="button"
+            aria-label="Выйти"
+            title="Выйти"
+          />
+        </div>
+      </header>
+      {logoutError && (
+        <MessageBar intent="error">
+          <MessageBarBody>{logoutError}</MessageBarBody>
+        </MessageBar>
+      )}
+    </>
   );
 };

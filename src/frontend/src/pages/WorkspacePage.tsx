@@ -1,38 +1,58 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   makeStyles,
   mergeClasses,
+  Select,
   Spinner,
   Tab,
   TabList,
   tokens,
 } from '@fluentui/react-components';
-import { Play20Filled } from '@fluentui/react-icons';
+import { ArrowReset20Regular, Play20Filled } from '@fluentui/react-icons';
 import { Link, Navigate, useParams } from 'react-router';
-import { ApiError } from '@/api/client';
-import { submitSolution } from '@/api/submissions';
+import { ApiConnectionError, ApiError } from '@/api/client';
+import { describeApiError, isMutationOutcomeUnknown } from '@/api/errorMessages';
+import { useAuth } from '@/auth/AuthContext';
+import { sourceProblem } from '@/components/workspace/sourceValidation';
+import { submitSolution, submitTrial } from '@/api/submissions';
+import { useCodeDraft } from '@/hooks/useCodeDraft';
+import { ExpectedBoard, OpenExamples } from '@/components/labs/OpenExamples';
+import { useExamplePlayback } from '@/hooks/useExamplePlayback';
 import { useLab } from '@/hooks/useLab';
+import { labLockReason } from '@/components/labs/labLockReason';
 import { useLatestSubmission } from '@/hooks/useLatestSubmission';
 import { useRunStatus } from '@/hooks/useRunStatus';
-import { CodeEditor } from '@/components/workspace/CodeEditor';
+import { useRunLogs } from '@/hooks/useRunLogs';
+import { CodeEditor, type CodeEditorHandle } from '@/components/workspace/CodeEditor';
 import { RunLog } from '@/components/workspace/RunLog';
 import { RunSteps } from '@/components/workspace/RunSteps';
 import { getStepStates } from '@/components/workspace/runProgress';
 import { FpgaBoard } from '@/components/board/FpgaBoard';
+import { PlaybackControls } from '@/components/board/PlaybackControls';
+import { RunFrameInfo } from '@/components/board/RunFrameInfo';
+import { useTestPlayback } from '@/hooks/useTestPlayback';
 import { TestPicker } from '@/components/board/TestPicker';
 import { boardStateFromTest, mismatchedLeds } from '@/components/board/boardLayout';
 import { LabDetail, RunTest, SubmissionDetail } from '@/types';
 
 const useStyles = makeStyles({
-  // Две колонки: слева редактор, справа плата и проверка
+  // Две равные колонки: редактор, плата и проверка
   page: {
     height: '100%',
     boxSizing: 'border-box',
-    padding: '24px 32px',
+    padding: '16px',
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-    gap: '24px',
+    gridTemplateRows: 'minmax(0, 1fr)',
+    gap: '16px',
+    '@media (max-width: 700px)': {
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      gridTemplateRows: 'max(360px, 55vh) auto',
+      gap: '12px',
+      padding: '12px',
+      overflowY: 'auto',
+    },
     backgroundColor: tokens.colorNeutralBackground2,
   },
   card: {
@@ -48,26 +68,37 @@ const useStyles = makeStyles({
   },
   rightColumn: {
     minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '24px',
+    minWidth: 0,
+    display: 'grid',
+    gridTemplateRows: 'repeat(2, minmax(280px, 1fr))',
+    gap: '16px',
+    overflowY: 'auto',
+    '@media (max-width: 700px)': {
+      gridTemplateRows: 'minmax(300px, auto) minmax(320px, auto)',
+      gap: '12px',
+      overflowY: 'visible',
+    },
   },
   boardCard: {
-    flexShrink: 0,
-    padding: '16px',
-    gap: '12px',
+    padding: '8px',
+    gap: '8px',
   },
   board: {
-    // Плата уменьшается вместе с окном, но не растягивается выше 300px
-    maxHeight: '300px',
+    flex: '1 1 0px',
+    minHeight: 0,
+    width: '100%',
+    '@media (max-width: 700px)': { minHeight: '220px' },
   },
   // Кнопки тестов и подпись под платой, по центру, как и сама плата
   boardFooter: {
+    maxHeight: '45%',
+    overflowY: 'auto',
+    flexShrink: 0,
     display: 'flex',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: '8px 16px',
+    gap: '4px 12px',
   },
   boardCaption: {
     margin: 0,
@@ -75,29 +106,54 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground2,
   },
   checkCard: {
-    flex: 1,
-    padding: '20px 24px',
-    gap: '20px',
+    padding: '16px 20px',
+    '@media (max-width: 820px)': { padding: '12px 8px' },
+    gap: '8px',
   },
-  // Кнопка отправки и шаги проверки в одну строку, как на макете
+  // При недостатке места шкала переносится под кнопку
   checkHeader: {
     flexShrink: 0,
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: '32px',
+    justifyContent: 'center',
+    gap: '16px 32px',
+  },
+  lockNotice: {
+    margin: 0,
+    fontSize: '13px',
+    color: tokens.colorNeutralForeground2,
+    flexShrink: 0,
   },
   submitButton: {
     flexShrink: 0,
-    minWidth: '240px',
+    minWidth: 'min(240px, 100%)',
   },
   steps: {
-    flex: 1,
+    flex: '1 1 340px',
     minWidth: 0,
+    containerType: 'inline-size',
+    overflowX: 'auto',
   },
-  tabs: {
+  editorHeader: {
     flexShrink: 0,
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '0 8px',
     padding: '4px 12px 0',
     borderBottom: `1px solid ${tokens.colorNeutralStroke2}`,
+  },
+  tabs: {
+    '& [aria-selected="true"]': {
+      backgroundColor: tokens.colorNeutralBackground2,
+    },
+  },
+  resetButton: {
+    flexShrink: 0,
+    marginLeft: 'auto',
+    marginBottom: '4px',
   },
   editorWrapper: {
     flex: 1,
@@ -160,20 +216,37 @@ type EditorTab = 'code' | 'task';
 // localStorage может быть недоступен (приватный режим, запрет в браузере), поэтому try/catch
 const LAST_LAB_KEY = 'workspace:lastLabId';
 
-function readLastLabId(): string | null {
+function readLastLabId(userId: string): string | null {
   try {
-    return localStorage.getItem(LAST_LAB_KEY);
+    return localStorage.getItem(LAST_LAB_KEY + ':' + userId);
   } catch {
     return null;
   }
 }
 
-function saveLastLabId(labId: string | null) {
+function saveLastLabId(userId: string, labId: string | null) {
   try {
-    if (labId) localStorage.setItem(LAST_LAB_KEY, labId);
-    else localStorage.removeItem(LAST_LAB_KEY);
+    if (labId) localStorage.setItem(LAST_LAB_KEY + ':' + userId, labId);
+    else localStorage.removeItem(LAST_LAB_KEY + ':' + userId);
   } catch {
     // Не получилось запомнить — не страшно, вкладка просто предложит выбрать лабораторную
+  }
+}
+
+// Маркер возможной отправки переживает F5 и переход в историю в текущей вкладке.
+function readUncertainSubmission(key: string): boolean {
+  try {
+    return sessionStorage.getItem(key) === 'pending';
+  } catch {
+    return false;
+  }
+}
+function saveUncertainSubmission(key: string, uncertain: boolean) {
+  try {
+    if (uncertain) sessionStorage.setItem(key, 'pending');
+    else sessionStorage.removeItem(key);
+  } catch {
+    /* При недоступном хранилище предупреждение останется в состоянии страницы. */
   }
 }
 
@@ -191,57 +264,159 @@ function formatTime(isoDate: string): string {
 function testCaption(test: RunTest): string {
   const mismatches = mismatchedLeds(boardStateFromTest(test));
   const result =
-    mismatches.length > 0 ? `не совпали ${mismatches.join(', ')}` : 'все светодиоды как ожидалось';
+    mismatches.length > 0 ? `не совпали ${mismatches.join(', ')}` : 'проверяемые выходы совпали';
   return `din = ${test.din}, ${result}`;
 }
 
+export type WorkspaceLab = Pick<
+  LabDetail,
+  | 'id'
+  | 'kind'
+  | 'title'
+  | 'statement'
+  | 'template'
+  | 'interface_description'
+  | 'open_examples'
+  | 'is_locked'
+  | 'blocked_reason'
+>;
+
 interface WorkspaceContentProps {
-  lab: LabDetail;
+  lab: WorkspaceLab;
+  trial?: {
+    versionId: string;
+    available: boolean;
+    onPending: (value: boolean) => void;
+    refreshBooking: () => void;
+  };
+  userId: string;
   // Последнее отправленное решение, если оно есть: с него и продолжаем
   lastSubmission: SubmissionDetail | null;
 }
 
 // Рабочее пространство для уже загруженной лабораторной
-const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, lastSubmission }) => {
+export const WorkspaceContent: React.FC<WorkspaceContentProps> = ({
+  lab,
+  userId,
+  lastSubmission,
+  trial,
+}) => {
   const styles = useStyles();
   const [tab, setTab] = useState<EditorTab>('code');
-  // Продолжаем с последнего отправленного кода, а если отправок не было — с шаблона
-  const initialCode = lastSubmission?.source_code ?? lab.template;
-  const [code, setCode] = useState(initialCode);
+  const selection = useExamplePlayback(lab.kind, lab.open_examples);
+  const scope = userId + ':' + lab.id + (trial ? ':trial:' + trial.versionId : '');
+  const draftKey = 'workspace:draft:' + scope;
+  const uncertainKey = 'workspace:uncertain:' + scope;
+  const historyUrl = trial ? '/teacher/history' : '/history';
+
+  const { user } = useAuth();
+  const canSubmit = user?.role === (trial ? 'teacher' : 'student');
+  const { draft, initialCode, conflict, warning, save, reload, clearSubmitted } = useCodeDraft(
+    draftKey,
+    {
+      code: lastSubmission?.source_code ?? lab.template,
+      language: lastSubmission?.language ?? 'verilog',
+    },
+  );
+  const { code, language } = draft;
+  const problem = useMemo(() => sourceProblem(code), [code]);
+  const editorRef = useRef<CodeEditorHandle>(null);
+  const template = lab.template.replace(/\r\n?/g, '\n');
+  const isExample = code.replace(/\r\n?/g, '\n') === template;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<string | null>(
     lastSubmission ? `Последняя отправка: ${formatTime(lastSubmission.created_at)}` : null,
   );
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submissionUncertain, setSubmissionUncertain] = useState(() =>
+    readUncertainSubmission(uncertainKey),
+  );
+  const [submitError, setSubmitError] = useState<string | null>(() =>
+    readUncertainSubmission(uncertainKey)
+      ? 'Предыдущая отправка могла сохраниться. Перед повторной отправкой проверьте историю.'
+      : null,
+  );
   // Последняя отправка: за её проверкой и следим
-  const [submissionId, setSubmissionId] = useState<string | null>(lastSubmission?.id ?? null);
+  const lastTrialKey = 'workspace:trial:' + scope;
+  const [submissionId, setSubmissionId] = useState<string | null>(() => {
+    if (!trial) return lastSubmission?.id ?? null;
+    try {
+      return sessionStorage.getItem(lastTrialKey);
+    } catch {
+      return null;
+    }
+  });
   const runStatus = useRunStatus(submissionId);
   const run = runStatus.run;
+  const logsState = useRunLogs(run);
 
-  // Выбранный тест запоминаем вместе с id проверки: у новой проверки выбор сбросится сам
-  const [selectedTest, setSelectedTest] = useState<{ runId: string; index: number } | null>(null);
-  // Входы и выходы тестов известны только у завершённой проверки
   const finishedRunId = run?.state === 'finished' ? run.run_id : null;
-  const tests = run?.state === 'finished' ? run.tests : [];
-  // Пока ничего не выбрали, показываем первый несовпавший тест: он важнее всего
-  const firstFailed = tests.findIndex((test) => !test.match);
-  const defaultIndex = firstFailed === -1 ? 0 : firstFailed;
-  const testIndex =
-    selectedTest && selectedTest.runId === finishedRunId ? selectedTest.index : defaultIndex;
-  const test = tests[testIndex] ?? null;
+  const view = useTestPlayback(run);
+  const { tests, playback, frame, live } = view;
 
-  // Запоминаем лабораторную, чтобы в следующий раз вкладка в шапке открыла её
+  const isTrial = !!trial;
   useEffect(() => {
-    saveLastLabId(lab.id);
-  }, [lab.id]);
+    if (!isTrial) saveLastLabId(userId, lab.id);
+  }, [userId, lab.id, isTrial]);
+
+  const handleCodeChange = (value: string) => {
+    save({ code: value });
+  };
+
+  const handleResetExample = () => {
+    if (isSubmitting || isExample) return;
+    if (!window.confirm('Заменить текущий код исходным примером лабораторной?')) return;
+    editorRef.current?.replaceCode(template);
+  };
 
   const handleSubmit = async () => {
+    if (
+      !canSubmit ||
+      trial?.available === false ||
+      conflict ||
+      lab.is_locked ||
+      isSubmitting ||
+      problem
+    )
+      return;
+    if (
+      submissionUncertain &&
+      !window.confirm(
+        'Предыдущая отправка могла сохраниться. Проверьте историю. Повторить отправку всё равно?',
+      )
+    )
+      return;
+    // Сохраняем текущий код до сетевого запроса. При ошибке черновик не удаляем.
+    if (!save({})) return;
+    // Сохраняем предыдущую попытку до подтверждения нового идентификатора.
+    trial?.onPending(true);
+    // Если вкладку обновят до ответа, исход запроса тоже останется неопределённым.
+    saveUncertainSubmission(uncertainKey, true);
+    setSubmissionUncertain(false);
     setIsSubmitting(true);
     setSubmitMessage(null);
     setSubmitError(null);
     try {
-      const submission = await submitSolution(lab.id, code);
+      const submission = trial
+        ? await submitTrial(lab.id, trial.versionId, code, language)
+        : await submitSolution(lab.id, code, language);
+      if (
+        !submission ||
+        typeof submission.id !== 'string' ||
+        typeof submission.created_at !== 'string'
+      ) {
+        throw new ApiConnectionError('invalid-response');
+      }
+      saveUncertainSubmission(uncertainKey, false);
+      if (trial) {
+        // Черновик пробы хранится отдельно для каждой версии. Источник отчёта всегда сервер.
+        try {
+          sessionStorage.setItem(lastTrialKey, submission.id);
+        } catch {
+          /* История доступна и без кеша. */
+        }
+        trial.refreshBooking();
+      } else clearSubmitted(draft);
       // Время от сервера в UTC, показываем в часовом поясе пользователя
       const time = new Date(submission.created_at).toLocaleTimeString('ru-RU', {
         hour: '2-digit',
@@ -250,14 +425,60 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, lastSubmission
       setSubmitMessage(`Решение отправлено в ${time}`);
       setSubmissionId(submission.id);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) {
+      const catalogError =
+        trial &&
+        err instanceof ApiError &&
+        err.status === 503 &&
+        (err.message === 'Test catalog is not configured' ||
+          err.message === 'Test catalog unavailable or inconsistent');
+      const uncertain = !catalogError && isMutationOutcomeUnknown(err);
+      saveUncertainSubmission(uncertainKey, uncertain);
+      if (catalogError) {
+        setSubmitError('Каталог тестов недоступен. Обратитесь к администратору стенда.');
+      } else if (trial && err instanceof ApiError && err.status === 409) {
+        trial.refreshBooking();
+        setSubmitError(
+          err.message === 'Active booking required'
+            ? 'Нужна действующая бронь этой работы. Откройте раздел «Стенд».'
+            : 'Версия лабораторной изменилась. Скопируйте код и заново откройте пробный запуск.',
+        );
+      } else if (
+        trial &&
+        err instanceof ApiError &&
+        err.status === 422 &&
+        err.message === 'At least one test vector is required'
+      ) {
+        setSubmitError('Добавьте и сохраните хотя бы один тест.');
+      } else if (uncertain) {
+        setSubmissionUncertain(true);
+        setSubmitError(
+          `${describeApiError(err, 'Не удалось получить ответ')}. Решение могло сохраниться. Перед повторной отправкой проверьте историю.`,
+        );
+      } else if (
+        err instanceof ApiError &&
+        err.status === 403 &&
+        err.message === 'Only students can submit solutions'
+      ) {
         setSubmitError('Отправлять решения могут только студенты');
       } else if (err instanceof ApiError && err.status === 422) {
-        setSubmitError('Код не принят: он пустой или больше 64 КБ');
+        setSubmitError('Код не принят: проверьте, что он не пустой и не превышает 64 КБ');
+      } else if (err instanceof ApiError && err.status === 409) {
+        if (err.message === 'Active booking required') {
+          setSubmitError(
+            'Для отправки решения нужна действующая бронь этой лабораторной. Откройте раздел «Бронь».',
+          );
+        } else if (err.message === 'deadline' || err.message === 'previous_lab') {
+          setSubmitError(`${labLockReason(err.message)}. Заново откройте задание.`);
+        } else {
+          setSubmitError(
+            'Данные изменились. Проверьте историю и заново откройте задание перед повторной отправкой',
+          );
+        }
       } else {
-        setSubmitError('Не удалось отправить решение. Попробуйте ещё раз');
+        setSubmitError(describeApiError(err, 'Не удалось отправить решение. Попробуйте ещё раз'));
       }
     } finally {
+      trial?.onPending(false);
       setIsSubmitting(false);
     }
   };
@@ -266,21 +487,72 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, lastSubmission
     <div className={styles.page}>
       {/* Левая колонка: код и задание во вкладках */}
       <section className={styles.card} aria-label="Редактор кода">
-        <TabList
-          className={styles.tabs}
-          selectedValue={tab}
-          onTabSelect={(_, data) => setTab(data.value as EditorTab)}
-        >
-          <Tab value="code">student_top.v</Tab>
-          <Tab value="task">Задание</Tab>
-        </TabList>
+        <div className={styles.editorHeader}>
+          <TabList
+            className={styles.tabs}
+            selectedValue={tab}
+            onTabSelect={(_, data) => {
+              selection.playback.pause();
+              playback.pause();
+              setTab(data.value as EditorTab);
+            }}
+          >
+            <Tab value="code">student_top.{language === 'systemverilog' ? 'sv' : 'v'}</Tab>
+            <Tab value="task">Задание</Tab>
+          </TabList>
+          {tab === 'code' && (
+            <Select
+              size="small"
+              aria-label="Язык решения"
+              value={language}
+              disabled={isSubmitting}
+              onChange={(_, data) =>
+                save({ language: data.value === 'systemverilog' ? 'systemverilog' : 'verilog' })
+              }
+            >
+              <option value="verilog">Verilog</option>
+              <option value="systemverilog">SystemVerilog</option>
+            </Select>
+          )}
+          {tab === 'code' && (
+            <Button
+              className={styles.resetButton}
+              appearance="subtle"
+              icon={<ArrowReset20Regular />}
+              iconPosition="after"
+              disabled={isExample || isSubmitting}
+              onClick={handleResetExample}
+            >
+              Обновить пример
+            </Button>
+          )}
+        </div>
 
+        {warning && (
+          <p role="status" className={styles.lockNotice}>
+            Хранилище браузера ограничено. Скопируйте код перед выходом.
+          </p>
+        )}
+        {conflict && (
+          <div role="alert" className={styles.lockNotice}>
+            Черновик изменён в другой вкладке. Какую версию оставить?
+            <div>
+              <Button disabled={isSubmitting} onClick={() => save({}, true)}>
+                Оставить мою
+              </Button>
+              <Button disabled={isSubmitting} onClick={reload}>
+                Загрузить сохранённую
+              </Button>
+            </div>
+          </div>
+        )}
         {/* Редактор только прячем, а не убираем: так не теряются курсор и история отмены */}
         <div className={tab === 'code' ? styles.editorWrapper : styles.hidden}>
           <CodeEditor
+            ref={editorRef}
             initialValue={initialCode}
-            onChange={setCode}
-            ariaLabel="Код решения на Verilog"
+            onChange={handleCodeChange}
+            ariaLabel="Код решения"
           />
         </div>
 
@@ -290,6 +562,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, lastSubmission
             <p className={styles.text}>{lab.statement}</p>
             <h2 className={styles.sectionTitle}>Интерфейс модуля</h2>
             <p className={styles.text}>{lab.interface_description}</p>
+            <OpenExamples {...selection} />
           </div>
         )}
       </section>
@@ -297,16 +570,36 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, lastSubmission
       {/* Правая колонка: плата и проверка */}
       <div className={styles.rightColumn}>
         <section className={mergeClasses(styles.card, styles.boardCard)} aria-label="Плата">
-          <FpgaBoard className={styles.board} state={test ? boardStateFromTest(test) : null} />
-          {/* Кнопки тестов появляются только после проверки, если есть открытые тесты */}
-          {finishedRunId && test && (
+          {tab === 'task' && lab.open_examples.length > 0 ? (
+            <ExpectedBoard className={styles.board} {...selection} />
+          ) : (
+            <FpgaBoard
+              className={styles.board}
+              state={tab === 'code' && frame ? frame.state : null}
+            />
+          )}
+          {tab === 'task' && !lab.open_examples.length && (
             <div className={styles.boardFooter}>
-              <TestPicker
-                tests={tests}
-                selectedIndex={testIndex}
-                onSelect={(index) => setSelectedTest({ runId: finishedRunId, index })}
-              />
-              <p className={styles.boardCaption}>{testCaption(test)}</p>
+              <p className={styles.boardCaption}>У задания нет открытых примеров</p>
+            </div>
+          )}
+          {tab === 'code' && (frame || view.error || view.missing) && (
+            <div className={styles.boardFooter}>
+              {run?.mode === 'mock' && <span className={styles.boardCaption}>Без платы</span>}
+              {!live && tests.length > 0 && (
+                <TestPicker
+                  tests={tests}
+                  selectedIndex={frame?.row ?? -1}
+                  onSelect={view.selectTest}
+                />
+              )}
+              {!live && <PlaybackControls playback={playback} />}
+              <RunFrameInfo view={view} />
+              {!live && frame?.test && (
+                <p className={styles.boardCaption} aria-live="polite">
+                  {testCaption(frame.test)}
+                </p>
+              )}
             </div>
           )}
         </section>
@@ -316,34 +609,90 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, lastSubmission
           aria-label="Проверка решения"
         >
           <div className={styles.checkHeader}>
-            <Button
-              className={styles.submitButton}
-              appearance="primary"
-              size="large"
-              icon={<Play20Filled />}
-              onClick={handleSubmit}
-              disabled={isSubmitting || code.trim() === ''}
-            >
-              {isSubmitting ? 'Отправляем...' : 'Отправить на проверку'}
-            </Button>
+            {canSubmit ? (
+              <Button
+                className={styles.submitButton}
+                appearance="primary"
+                size="large"
+                icon={<Play20Filled />}
+                onClick={handleSubmit}
+                disabled={
+                  trial?.available === false ||
+                  conflict ||
+                  lab.is_locked ||
+                  isSubmitting ||
+                  !!problem
+                }
+              >
+                {isSubmitting
+                  ? 'Отправляем...'
+                  : submissionUncertain
+                    ? 'Повторить отправку'
+                    : trial
+                      ? 'Запустить пробу'
+                      : 'Отправить на проверку'}
+              </Button>
+            ) : (
+              <span>Отправка решений доступна только студентам</span>
+            )}
             <div className={styles.steps}>
-              <RunSteps states={getStepStates(run)} />
+              {run?.mode === 'mock' ? (
+                <p className={styles.boardCaption}>
+                  Демонстрационная проверка без подключения платы
+                </p>
+              ) : (
+                <RunSteps states={getStepStates(run)} />
+              )}
             </div>
           </div>
 
+          {problem && code.length > 0 && (
+            <p className={styles.lockNotice} role="status">
+              {problem}
+            </p>
+          )}
+          {lab.is_locked && (
+            <p className={styles.lockNotice}>
+              Отправка недоступна. {labLockReason(lab.blocked_reason)}.
+            </p>
+          )}
+
           <RunLog
             run={run}
-            submitMessage={submitMessage}
+            submitMessage={submitError && run ? 'Ниже — данные предыдущей попытки.' : submitMessage}
+            isSubmitting={isSubmitting}
+            emptyHint={
+              !canSubmit
+                ? 'Просмотр лабораторной работы'
+                : lab.is_locked
+                  ? 'Отправка недоступна'
+                  : conflict
+                    ? 'Выберите версию черновика'
+                    : trial
+                      ? 'Напишите решение и нажмите «Запустить пробу». Результат не влияет на успеваемость.'
+                      : 'Напишите решение и нажмите «Отправить на проверку»'
+            }
             submitError={submitError}
             isConnectionLost={runStatus.isConnectionLost}
             runError={runStatus.error}
-            // Когда проверка закончилась, из терминала можно перейти к полному отчёту
+            logsState={logsState}
+            // Во время запроса не выдаём ссылку на старую попытку за новую.
             action={
-              finishedRunId &&
-              submissionId && (
-                <Link to={`/history/${submissionId}`} className={styles.reportLink}>
-                  Полный отчёт →
+              isSubmitting ? null : submissionUncertain ? (
+                <Link to={historyUrl} className={styles.reportLink}>
+                  К истории →
                 </Link>
+              ) : (
+                finishedRunId &&
+                submissionId && (
+                  <Link
+                    to={historyUrl + '/' + submissionId}
+                    state={{ title: lab.title }}
+                    className={styles.reportLink}
+                  >
+                    Полный отчёт →
+                  </Link>
+                )
               )
             }
           />
@@ -355,6 +704,7 @@ const WorkspaceContent: React.FC<WorkspaceContentProps> = ({ lab, lastSubmission
 
 export const WorkspacePage: React.FC = () => {
   const styles = useStyles();
+  const { user } = useAuth();
   // id лабораторной берётся из адреса: /workspace/:labId
   const { labId } = useParams();
   const { lab, error, isNotFound, retry } = useLab(labId);
@@ -362,12 +712,12 @@ export const WorkspacePage: React.FC = () => {
 
   // Запомненной лабораторной больше нет — забываем её, чтобы вкладка не вела на «не найдена»
   useEffect(() => {
-    if (isNotFound && labId === readLastLabId()) saveLastLabId(null);
-  }, [isNotFound, labId]);
+    if (user && isNotFound && labId === readLastLabId(user.id)) saveLastLabId(user.id, null);
+  }, [isNotFound, labId, user]);
 
   // Рабочее пространство открыли из шапки, без лабораторной в адресе
   if (!labId) {
-    const lastLabId = readLastLabId();
+    const lastLabId = user ? readLastLabId(user.id) : null;
     // replace: адрес /workspace не остаётся в истории, и «назад» не вернёт сюда снова
     if (lastLabId) return <Navigate to={`/workspace/${lastLabId}`} replace />;
     return (
@@ -393,6 +743,15 @@ export const WorkspacePage: React.FC = () => {
     );
   }
 
+  if (latest.error) {
+    return (
+      <div className={styles.stateMessage} role="alert">
+        Не удалось загрузить последнюю отправку. {latest.error}
+        <Button onClick={latest.retry}>Повторить</Button>
+      </div>
+    );
+  }
+
   // Ждём и задание, и последнюю отправку: от неё зависит, с какого кода начать
   if (lab === null || !latest.isLoaded) {
     return (
@@ -402,6 +761,15 @@ export const WorkspacePage: React.FC = () => {
     );
   }
 
-  // key: при переходе к другой лабораторной содержимое создаётся заново
-  return <WorkspaceContent key={lab.id} lab={lab} lastSubmission={latest.submission} />;
+  if (!user) return null;
+
+  // При смене пользователя или лабораторной содержимое создаётся заново
+  return (
+    <WorkspaceContent
+      key={`${user.id}:${lab.id}`}
+      lab={lab}
+      userId={user.id}
+      lastSubmission={latest.submission}
+    />
+  );
 };

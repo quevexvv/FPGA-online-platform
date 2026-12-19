@@ -1,14 +1,14 @@
 import React from 'react';
 import { Button, makeStyles, Spinner, tokens } from '@fluentui/react-components';
-import { Link } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { HistoryRow } from '@/components/history/HistoryRow';
-import { useHistory } from '@/hooks/useHistory';
+import { PAGE_SIZE, useHistory } from '@/hooks/useHistory';
 
 const useStyles = makeStyles({
   page: {
     height: '100%',
     boxSizing: 'border-box',
-    padding: '24px 32px',
+    padding: '16px',
     overflowY: 'auto',
     backgroundColor: tokens.colorNeutralBackground2,
   },
@@ -16,6 +16,7 @@ const useStyles = makeStyles({
     boxSizing: 'border-box',
     minHeight: '100%',
     padding: '28px 36px',
+    '@media (max-width: 820px)': { padding: '16px' },
     backgroundColor: tokens.colorNeutralBackground1,
     borderRadius: tokens.borderRadiusXLarge,
     border: `1px solid ${tokens.colorNeutralStroke2}`,
@@ -27,6 +28,14 @@ const useStyles = makeStyles({
     color: tokens.colorNeutralForeground1,
   },
   // Широкая таблица на узком экране прокручивается внутри карточки
+  navigation: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '8px',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: '20px',
+  },
   scroll: {
     overflowX: 'auto',
   },
@@ -60,13 +69,24 @@ const useStyles = makeStyles({
   },
 });
 
-// История: все отправки студента со статусом проверки и ссылкой на полный отчёт
-export const HistoryPage: React.FC = () => {
+// Личная история сохраняется при смене роли. Счётчик и пагинацию задаёт сервер.
+export const HistoryPage: React.FC<{ teacher?: boolean }> = ({ teacher }) => {
+  const base = teacher ? '/teacher/history' : '/history';
   const styles = useStyles();
-  const { items, error, retry } = useHistory();
+  const [params, setParams] = useSearchParams();
+  const rawPage = params.get('page');
+  const page = Number(rawPage ?? 1);
+  const valid = Number.isSafeInteger(page) && page >= 1 && Number.isSafeInteger(page * PAGE_SIZE);
+  const { data, error, retry } = useHistory(valid ? page : 1);
+  const items = data?.items ?? null;
+  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+  if (!valid) return <Navigate to={base} replace />;
+  if (data && page > pages)
+    return <Navigate to={pages === 1 ? base : base + '?page=' + pages} replace />;
+  const go = (next: number) => setParams(next === 1 ? {} : { page: String(next) });
 
   let content: React.ReactNode;
-  if (error) {
+  if (error && !data) {
     content = (
       <div className={styles.message} role="alert">
         {error}
@@ -82,8 +102,8 @@ export const HistoryPage: React.FC = () => {
   } else if (items.length === 0) {
     content = (
       <div className={styles.message}>
-        Вы ещё не отправляли решений
-        <Link to="/labs" className={styles.link}>
+        {teacher ? 'У вас пока нет запусков' : 'Вы ещё не отправляли решений'}
+        <Link to={teacher ? '/teacher/labs' : '/labs'} className={styles.link}>
           К списку лабораторных
         </Link>
       </div>
@@ -95,7 +115,7 @@ export const HistoryPage: React.FC = () => {
           <thead>
             <tr>
               <th className={styles.headCell}>Дата и время</th>
-              <th className={styles.headCell}>Лабораторная: файл</th>
+              <th className={styles.headCell}>Лабораторная работа</th>
               <th className={styles.headCell}>Статус проверки</th>
               <th className={styles.headCell}>Время проверки</th>
               <th className={styles.headCell}>Действия</th>
@@ -103,7 +123,7 @@ export const HistoryPage: React.FC = () => {
           </thead>
           <tbody>
             {items.map((item) => (
-              <HistoryRow key={item.submission.id} item={item} />
+              <HistoryRow key={item.id} item={item} page={page} base={base} />
             ))}
           </tbody>
         </table>
@@ -112,12 +132,39 @@ export const HistoryPage: React.FC = () => {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} key={page}>
       <section className={styles.card} aria-labelledby="history-title">
         <h1 id="history-title" className={styles.title}>
-          История запусков и проверок
+          {teacher ? 'Мои запуски и проверки' : 'История запусков и проверок'}
         </h1>
+        {data && error && (
+          <p role="alert">
+            Не удалось обновить статусы. {error}{' '}
+            <Button size="small" onClick={retry}>
+              Повторить
+            </Button>
+          </p>
+        )}
         {content}
+        {data && pages > 1 && (
+          <nav className={styles.navigation} aria-label="Страницы истории">
+            <Button size="small" disabled={page === 1} onClick={() => go(1)}>
+              В начало
+            </Button>
+            <Button disabled={page === 1} onClick={() => go(page - 1)}>
+              Назад
+            </Button>
+            <span aria-live="polite">
+              Страница {page} из {pages} · Всего {data.total}
+            </span>
+            <Button disabled={page === pages} onClick={() => go(page + 1)}>
+              Далее
+            </Button>
+            <Button size="small" disabled={page === pages} onClick={() => go(pages)}>
+              В конец
+            </Button>
+          </nav>
+        )}
       </section>
     </div>
   );

@@ -9,6 +9,7 @@ description = "Backend for the FPGA online laboratory platform"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi==0.143.0",
+    "opentelemetry-api==1.45.2",
     "uvicorn==0.54.0",
     "sqlalchemy==2.0.54",
     "alembic==1.20.0",

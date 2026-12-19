@@ -39,6 +39,16 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 
-# Local SQLite data
+# Local databases and deployment state
+*.sqlite
+*.sqlite-*
 *.sqlite3
 *.sqlite3-*
+*.db
+*.db-*
+*.dump
+*.backup
+.fpga-stack/
+pgdata/
+postgres-password
+demo-bindings.json

@@ -56,7 +56,17 @@ static void run(const char *commands, const char *requests, const char *replies,
     char text[256] = {0}, diagnostic[256] = {0};
     assert(read(output[0], text, sizeof text - 1) >= 0);
     assert(read(errors[0], diagnostic, sizeof diagnostic - 1) >= 0);
-    assert(strcmp(text, expected) == 0 && strstr(diagnostic, error));
+    if (expected) {
+        assert(strcmp(text, expected) == 0);
+    } else {
+        long long a, b, c, d;
+        int end = 0;
+        assert(sscanf(text, "T 0 %lld 0x00001\nK\nD 0x00001\n"
+                      "T 1 %lld 0x00002\nT 2 %lld 0x00004\nT 3 %lld 0x00008\n"
+                      "K\nD 0x00008\n%n", &a, &b, &c, &d, &end) == 4);
+        assert(end == (int)strlen(text) && a >= 0 && a <= b && b <= c && c <= d);
+    }
+    assert(strstr(diagnostic, error));
     /* A failed command must end the session without sending the queued STEP. */
     char extra[8];
     assert(read(master, extra, sizeof extra) < 0 && errno == EIO);
@@ -66,6 +76,11 @@ static void run(const char *commands, const char *requests, const char *replies,
 int main(void)
 {
     alarm(15);
+    run("trace 0000\ntrace 0003\n",
+        "1S0000\n1Q0000\n1S0001\n1Q0000\n1S0001\n1Q0000\n1S0001\n1Q0000\n",
+        "1K00000\n1D00001\n1K00000\n1D00002\n1K00000\n1D00004\n1K00000\n1D00008\n",
+        NULL, "", 0);
+    run("trace 0003\nread\n", "1S0001\n1Q0000\n", "1K00000\n1D", "", "transport:timeout", 3);
     run("reset\ninput 03ff\nstep 0000\nstep ffff\nread\n",
         "1R0000\n1I03ff\n1S0000\n1Sffff\n1Q0000\n",
         "1K00000\n1K00000\n1K00000\n1K00000\n1D3ffff\n",
@@ -84,7 +99,7 @@ int main(void)
     run("reset\nstep 0001\n", "1R0000\n", "", "", "transport:timeout", 3);
     run("reset\nread\n", "1R0000\n1Q0000\n", "1K00000\n1D", "K\n", "transport:timeout", 3);
     const char *invalid[] = {"input 0400\n", "step 10000\n", "step FFFF\n",
-                             "read\r\n", "reset", "unknown\n"};
+                             "read\r\n", "reset", "unknown\n", "trace 0004\n", "trace 000\n"};
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i)
         run(invalid[i], "", "", "", "input:invalid_command", 2);
     return 0;

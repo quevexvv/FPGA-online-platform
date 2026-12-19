@@ -22,9 +22,27 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
     )
+    public_logs: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    queue_claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     public_vector_indices: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     status_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     result_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     __mapper_args__ = {"version_id_col": version}
+
+
+class PendingCleanup(Base):
+    __tablename__ = "pending_run_cleanups"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RunSample(Base):
+    __tablename__ = "run_samples"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    seq: Mapped[int] = mapped_column(primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)

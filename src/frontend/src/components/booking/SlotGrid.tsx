@@ -1,8 +1,6 @@
 import React from 'react';
 import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
-import { appTokens } from '@/theme/themes';
-import { BookingSlot } from '@/types';
-import { slotLabel } from './bookingTime';
+import { slotLabel, type BookingSuggestion } from './bookingTime';
 
 const useStyles = makeStyles({
   // Колонки по 360px и шире: на большом экране три в ряд, на узком меньше
@@ -25,6 +23,7 @@ const useStyles = makeStyles({
     fontFamily: 'inherit',
     textAlign: 'left',
     cursor: 'pointer',
+    ':disabled': { cursor: 'default', opacity: 0.65 },
     ':hover': { border: `2px solid ${tokens.colorNeutralStroke1}` },
     ':focus-visible': {
       outline: `2px solid ${tokens.colorStrokeFocus2}`,
@@ -35,18 +34,10 @@ const useStyles = makeStyles({
     border: `2px solid ${tokens.colorBrandStroke1}`,
     ':hover': { border: `2px solid ${tokens.colorBrandStroke1}` },
   },
-  busy: {
-    backgroundColor: tokens.colorNeutralBackground3,
-    cursor: 'not-allowed',
-    ':hover': { border: '2px solid transparent' },
-  },
   time: {
     fontSize: '18px',
     fontWeight: '600',
     color: tokens.colorNeutralForeground1,
-  },
-  busyTime: {
-    color: tokens.colorNeutralForeground2,
   },
   status: {
     display: 'flex',
@@ -64,41 +55,41 @@ const useStyles = makeStyles({
     },
   },
   free: { color: tokens.colorBrandForeground1 },
-  taken: { color: appTokens.stepFailed },
+  empty: {
+    margin: 0,
+    fontSize: '14px',
+    color: tokens.colorNeutralForeground2,
+  },
 });
 
 interface SlotGridProps {
-  slots: BookingSlot[];
+  slots: BookingSuggestion[];
+  disabled: boolean;
   selectedId: string | null;
   onSelect: (slotId: string) => void;
 }
 
-// Карточки слотов: свободный можно выбрать, занятый — нет
-export const SlotGrid: React.FC<SlotGridProps> = ({ slots, selectedId, onSelect }) => {
+// Карточки доступных для бронирования интервалов
+export const SlotGrid: React.FC<SlotGridProps> = ({ slots, selectedId, onSelect, disabled }) => {
   const styles = useStyles();
 
+  if (slots.length === 0) {
+    return <p className={styles.empty}>На сегодня нет свободных интервалов</p>;
+  }
+
   return (
-    <div className={styles.grid} role="group" aria-label="Слоты на сегодня">
+    <div className={styles.grid} role="group" aria-label="Свободные интервалы">
       {slots.map((slot) => (
         <button
           key={slot.id}
           type="button"
-          className={mergeClasses(
-            styles.slot,
-            slot.id === selectedId && styles.selected,
-            slot.isBusy && styles.busy,
-          )}
-          disabled={slot.isBusy}
-          // aria-pressed: скринридер скажет, что кнопка «нажата», то есть слот выбран
+          disabled={disabled}
+          className={mergeClasses(styles.slot, slot.id === selectedId && styles.selected)}
           aria-pressed={slot.id === selectedId}
           onClick={() => onSelect(slot.id)}
         >
-          <span className={mergeClasses(styles.time, slot.isBusy && styles.busyTime)}>
-            {slotLabel(slot)}
-          </span>
-          <span className={mergeClasses(styles.status, slot.isBusy ? styles.taken : styles.free)}>
-            {slot.isBusy ? 'Занято' : 'Свободно'}
-          </span>
+          <span className={styles.time}>{slotLabel(slot)}</span>
+          <span className={mergeClasses(styles.status, styles.free)}>Свободно</span>
         </button>
       ))}
     </div>

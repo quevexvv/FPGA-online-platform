@@ -4,6 +4,8 @@ import {
   makeStyles,
   mergeClasses,
   Spinner,
+  ToggleButton,
+  Badge,
   Table,
   TableBody,
   TableCell,
@@ -12,8 +14,11 @@ import {
   TableRow,
   tokens,
 } from '@fluentui/react-components';
+import { useAssignments } from '@/hooks/useAssignments';
+import { useAuth } from '@/auth/AuthContext';
 import { getLabs } from '@/api/labs';
-import { LabItem, LabKind, LabSummary } from '@/types';
+import { describeApiError } from '@/api/errorMessages';
+import { LabKind, LabSummary } from '@/types';
 import { StatusBadge } from '@/components/labs/StatusBadge';
 import { Deadline } from '@/components/labs/Deadline';
 import { LabAction } from '@/components/labs/LabAction';
@@ -24,25 +29,9 @@ const kindLabels: Record<LabKind, string> = {
   sequential: 'Последовательностная схема',
 };
 
-/*
-  TODO: срок, статус и блокировка пока не приходят из API, 
-подставляем значения по умолчанию.
-  Когда бэкенд начнёт их отдавать, поменять нужно будет только эту функцию!
-*/
-function toLabItem(lab: LabSummary): LabItem {
-  return {
-    ...lab,
-    subtitle: kindLabels[lab.kind],
-    deadline: '—',
-    deadlineType: 'future',
-    status: 'not_started',
-    isLocked: false,
-  };
-}
-
 const useStyles = makeStyles({
   pageContainer: {
-    padding: '24px 32px',
+    padding: '16px',
     height: '100%',
     boxSizing: 'border-box',
     display: 'flex',
@@ -61,6 +50,11 @@ const useStyles = makeStyles({
     overflow: 'hidden',
   },
   titleContainer: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: '8px 16px',
     padding: '24px 32px 16px 32px',
     flexShrink: 0,
   },
@@ -112,6 +106,7 @@ const useStyles = makeStyles({
     fontSize: '15px',
     color: tokens.colorNeutralForeground1,
   },
+  assignment: { marginTop: '6px' },
   labSubtitle: {
     fontSize: '13px',
     color: tokens.colorNeutralForeground2,
@@ -138,8 +133,12 @@ const useStyles = makeStyles({
 export const LabsPage: React.FC = () => {
   const styles = useStyles();
 
+  const { user } = useAuth();
+  const assignments = useAssignments(user?.role === 'student');
+  const [onlyAssigned, setOnlyAssigned] = useState(false);
+
   // null — список ещё не пришёл
-  const [labs, setLabs] = useState<LabItem[] | null>(null);
+  const [labs, setLabs] = useState<LabSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Счётчик попыток: увеличиваем его, чтобы загрузить список заново
@@ -151,10 +150,10 @@ export const LabsPage: React.FC = () => {
 
     getLabs()
       .then((data) => {
-        if (!ignore) setLabs(data.map(toLabItem));
+        if (!ignore) setLabs(data);
       })
-      .catch(() => {
-        if (!ignore) setError('Не удалось загрузить список лабораторных');
+      .catch((error: unknown) => {
+        if (!ignore) setError(describeApiError(error, 'Не удалось загрузить список лабораторных'));
       });
 
     return () => {
@@ -168,6 +167,8 @@ export const LabsPage: React.FC = () => {
     setReloadCount((count) => count + 1);
   };
 
+  const assigned = labs?.filter((lab) => assignments.ids?.has(lab.id)) ?? [];
+  const filtered = onlyAssigned && assigned.length > 0;
   // Колонки таблицы: подпись и доля ширины (в сумме 100%)
   const columns = [
     { key: 'title', label: '№ / НАЗВАНИЕ', width: '27%' },
@@ -183,6 +184,24 @@ export const LabsPage: React.FC = () => {
         {/* Заголовок */}
         <div className={styles.titleContainer}>
           <h1 className={styles.title}>Список лабораторных работ</h1>
+          {assignments.error ? (
+            <div role="status">
+              Назначения недоступны. {assignments.error}{' '}
+              <Button size="small" onClick={assignments.retry}>
+                Повторить
+              </Button>
+            </div>
+          ) : (
+            assigned.length > 0 && (
+              <ToggleButton
+                appearance={filtered ? 'primary' : 'secondary'}
+                checked={filtered}
+                onClick={() => setOnlyAssigned(!filtered)}
+              >
+                Назначены мне ({assigned.length})
+              </ToggleButton>
+            )
+          )}
         </div>
 
         {error ? (
@@ -215,12 +234,17 @@ export const LabsPage: React.FC = () => {
               </TableHeader>
 
               <TableBody>
-                {labs.map((lab) => (
+                {(filtered ? assigned : labs).map((lab) => (
                   <TableRow key={lab.id} className={styles.row}>
                     {/* Название */}
                     <TableCell className={styles.cell}>
                       <div className={styles.labTitle}>{lab.title}</div>
-                      <div className={styles.labSubtitle}>{lab.subtitle}</div>
+                      <div className={styles.labSubtitle}>{kindLabels[lab.kind]}</div>
+                      {assignments.ids?.has(lab.id) && (
+                        <Badge className={styles.assignment} appearance="tint" color="brand">
+                          Назначено
+                        </Badge>
+                      )}
                     </TableCell>
 
                     {/* Описание */}
@@ -230,7 +254,7 @@ export const LabsPage: React.FC = () => {
 
                     {/* Срок сдачи */}
                     <TableCell className={styles.cell}>
-                      <Deadline date={lab.deadline} type={lab.deadlineType} />
+                      <Deadline date={lab.deadline} />
                     </TableCell>
                     {/* Статус */}
                     <TableCell className={styles.cell}>
@@ -238,7 +262,7 @@ export const LabsPage: React.FC = () => {
                     </TableCell>
                     {/* Действие */}
                     <TableCell className={styles.cell}>
-                      <LabAction status={lab.status} isLocked={lab.isLocked} labId={lab.id} />
+                      <LabAction lab={lab} />
                     </TableCell>
                   </TableRow>
                 ))}
