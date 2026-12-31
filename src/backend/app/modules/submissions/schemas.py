@@ -55,6 +55,11 @@ class SubmissionDetail(SubmissionSummary):
 
 
 class SubmissionHistoryItem(SubmissionSummary):
+    language: Language
+    is_trial: bool
+    run_id: UUID | None
+    hardware_verified: bool
+    error_code: Outcome | Literal["window_closed"] | None
     lab_title: str
     run_state: Literal["not_started", "queued", "running", "finished"]
     result_status: Outcome | Literal["window_closed"] | None

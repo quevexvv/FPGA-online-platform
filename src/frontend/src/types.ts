@@ -18,8 +18,25 @@ export interface LabSummary {
   position: number; // порядок прохождения задаёт сервер
 }
 
+export interface Assignment {
+  group_id: string;
+  lab_id: string;
+  title: string;
+  deadline: string | null;
+}
+
+export interface OpenExample {
+  vector_index: number;
+  reset_before: boolean;
+  din: string;
+  steps: number;
+  expected_dout: string;
+  mask: string;
+}
+
 // Полная карточка (GET /labs/{id})
 export interface LabDetail extends LabSummary {
+  open_examples: OpenExample[];
   statement: string;
   template: string;
   interface_description: string;
@@ -48,7 +65,9 @@ export interface SubmissionSummary {
 }
 
 // Отправленное решение вместе с кодом (GET /submissions/{id})
+export type SubmissionLanguage = 'verilog' | 'systemverilog';
 export interface SubmissionDetail extends SubmissionSummary {
+  language: SubmissionLanguage;
   source_code: string;
 }
 
@@ -103,6 +122,7 @@ export interface RunStatus {
   submission_id: string;
   run_id: string | null; // null — проверку ещё не запускали
   state: RunState;
+  queue_position: number | null;
   stage: RunStage | null;
   mode: 'hardware' | 'mock' | null;
   result_status: RunResult | null; // null, пока проверка не закончилась
@@ -173,4 +193,24 @@ export interface BoardStatus {
   released_at: string | null;
   updated_at: string | null;
   server_time: string;
+}
+
+export interface HistoryItem extends SubmissionSummary {
+  language: SubmissionLanguage;
+  is_trial: boolean;
+  run_id: string | null;
+  hardware_verified: boolean;
+  error_code: RunResult | null;
+  lab_title: string;
+  run_state: RunState;
+  result_status: RunResult | null;
+  elapsed_seconds: number;
+  open_passed: number | null;
+  open_total: number | null;
+  total_passed: number | null;
+  total_tests: number | null;
+}
+export interface HistoryPageData {
+  items: HistoryItem[];
+  total: number;
 }

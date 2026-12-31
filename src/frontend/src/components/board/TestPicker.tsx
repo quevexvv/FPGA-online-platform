@@ -1,5 +1,5 @@
 import React from 'react';
-import { makeStyles, ToggleButton } from '@fluentui/react-components';
+import { makeStyles, Select, ToggleButton } from '@fluentui/react-components';
 import { Checkmark12Filled, Dismiss12Filled } from '@fluentui/react-icons';
 import { appTokens } from '@/theme/themes';
 import { RunTest } from '@/types';
@@ -24,6 +24,23 @@ interface TestPickerProps {
 // Кнопки открытых тестов: какой выбран, тот и показываем на плате
 export const TestPicker: React.FC<TestPickerProps> = ({ tests, selectedIndex, onSelect }) => {
   const styles = useStyles();
+
+  if (tests.length > 4) {
+    return (
+      <Select
+        aria-label="Открытые тесты"
+        size="small"
+        value={String(selectedIndex)}
+        onChange={(_, data) => onSelect(Number(data.value))}
+      >
+        {tests.map((test, index) => (
+          <option key={test.vector_index} value={index}>
+            Тест {test.vector_index + 1} — {test.match ? 'пройден' : 'не пройден'}
+          </option>
+        ))}
+      </Select>
+    );
+  }
 
   return (
     <div className={styles.list} role="group" aria-label="Открытые тесты">

@@ -1,6 +1,5 @@
 // Все запросы к бэкенду идут через /api
 const API_BASE = '/api';
-const CSRF_STORAGE_KEY = 'csrf_token';
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export interface ValidationIssue {
@@ -35,14 +34,11 @@ export class ApiConnectionError extends Error {
   }
 }
 
-export const csrfStorage = {
-  get: () => sessionStorage.getItem(CSRF_STORAGE_KEY),
-  set: (token: string) => sessionStorage.setItem(CSRF_STORAGE_KEY, token),
-  clear: () => sessionStorage.removeItem(CSRF_STORAGE_KEY),
-};
-
+// Токен принадлежит одной сессии. После F5 получаем его заново из API.
+let csrfToken: string | null = null;
+type SessionOwner = { id: string; role: string };
+let owner: SessionOwner | null = null;
 let sessionVersion = 0;
-let hasActiveSession = false;
 
 // Версия локальной сессии для защиты от запоздавших ответов API.
 export function getApiSessionVersion(): number {
@@ -52,17 +48,10 @@ export function getApiSessionVersion(): number {
 const sessionExpiredListeners = new Set<() => void>();
 
 // Обновляем состояние сессии при входе или выходе
-export function setApiSessionActive(active: boolean) {
+export function setApiSession(user: SessionOwner | null, token: string | null = null) {
   sessionVersion += 1;
-  hasActiveSession = active;
-
-  if (!active) {
-    try {
-      csrfStorage.clear();
-    } catch {
-      // Хранилище может быть недоступно
-    }
-  }
+  owner = user;
+  csrfToken = token;
 }
 
 // Подписка на событие истечения сессии
@@ -76,19 +65,22 @@ export function subscribeToSessionExpired(listener: () => void): () => void {
 
 // Уведомляем приложение об истечении сессии
 function notifySessionExpired(requestVersion: number) {
-  if (!hasActiveSession || requestVersion !== sessionVersion) {
+  if (!owner || requestVersion !== sessionVersion) {
     return;
   }
 
-  setApiSessionActive(false);
+  setApiSession(null);
 
   sessionExpiredListeners.forEach((listener) => listener());
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   withCsrf?: boolean;
+  responseType?: 'json' | 'source';
+  timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -130,28 +122,26 @@ async function readApiError(response: Response, signal: AbortSignal): Promise<Ap
   return new ApiError(response.status, `Ошибка сервера: ${response.status}`);
 }
 
-// Получаем CSRF-токен из хранилища или восстанавливаем через API
+// Сначала фиксируем токен, затем сверяем владельца. Если cookie сменится
+// после сверки, сервер отклонит токен предыдущей сессии.
 async function getCsrfToken(requestVersion: number): Promise<string> {
-  const saved = csrfStorage.get();
-
-  if (saved) return saved;
-
-  const result = await sendRequest<{ csrf_token: string } | null>('/auth/csrf', {}, requestVersion);
-
-  // Не сохраняем токен, если сессия успела измениться
-  if (requestVersion !== sessionVersion) {
+  const expected = owner;
+  if (!expected) throw new ApiError(401, 'Нет действующей сессии');
+  const token =
+    csrfToken ??
+    (await sendRequest<{ csrf_token: string } | null>('/auth/csrf', {}, requestVersion))
+      ?.csrf_token;
+  if (typeof token !== 'string' || !token) throw new ApiConnectionError('invalid-response');
+  const current = await sendRequest<SessionOwner>('/auth/me', {}, requestVersion);
+  if (
+    requestVersion !== sessionVersion ||
+    current?.id !== expected.id ||
+    current.role !== expected.role
+  ) {
     throw new ApiError(401, 'Сессия изменилась');
   }
-
-  const csrf_token = result?.csrf_token;
-
-  if (typeof csrf_token !== 'string' || !csrf_token) {
-    throw new ApiConnectionError('invalid-response');
-  }
-
-  csrfStorage.set(csrf_token);
-
-  return csrf_token;
+  csrfToken = token;
+  return token;
 }
 
 // Выполняем один HTTP-запрос с ограничением времени ожидания
@@ -179,8 +169,14 @@ async function sendRequest<T>(
   const requestBody = body === undefined ? undefined : JSON.stringify(body);
 
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (options.signal?.aborted) cancel();
+  else options.signal?.addEventListener('abort', cancel, { once: true });
 
-  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = window.setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
 
   try {
     const response = await fetch(`${API_BASE}${path}`, {
@@ -193,6 +189,16 @@ async function sendRequest<T>(
 
     if (!response.ok) {
       throw await readApiError(response, controller.signal);
+    }
+
+    // Исходник приходит как файл. Не сохраняем HTML страницы ошибки с HTTP 200.
+    if (options.responseType === 'source') {
+      const type = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+      if (response.status !== 200 || type !== 'text/plain')
+        throw new ApiConnectionError('invalid-response');
+      const file = await response.blob();
+      if (!file.size) throw new ApiConnectionError('invalid-response');
+      return file as T;
     }
 
     // 204 No Content: сервер ничего не вернул
@@ -221,6 +227,7 @@ async function sendRequest<T>(
     throw new ApiConnectionError('network');
   } finally {
     window.clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -229,38 +236,20 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const requestVersion = sessionVersion;
 
   try {
-    try {
-      return await sendRequest<T>(path, options, requestVersion);
-    } catch (error) {
-      // Повторяем запрос только при ошибке CSRF
-      // и только в пределах той же сессии
-      if (
-        requestVersion === sessionVersion &&
-        options.withCsrf &&
-        error instanceof ApiError &&
-        error.status === 403 &&
-        error.message === 'Invalid CSRF token'
-      ) {
-        csrfStorage.clear();
-
-        return await sendRequest<T>(path, options, requestVersion);
-      }
-
-      throw error;
-    }
+    const result = await sendRequest<T>(path, options, requestVersion);
+    if (requestVersion !== sessionVersion) throw new ApiError(401, 'Сессия изменилась');
+    return result;
   } catch (error) {
-    // Ошибки входа, регистрации и ручного выхода
-    // не считаем автоматическим истечением сессии
-    if (
-      error instanceof ApiError &&
-      error.status === 401 &&
-      path !== '/auth/login' &&
-      path !== '/auth/register' &&
-      path !== '/auth/logout'
-    ) {
-      notifySessionExpired(requestVersion);
+    if (requestVersion === sessionVersion && error instanceof ApiError) {
+      // Не повторяем запись под новой cookie. Новый запрос потребует явного действия.
+      if (options.withCsrf && error.status === 403 && error.message === 'Invalid CSRF token') {
+        csrfToken = null;
+        notifySessionExpired(requestVersion);
+      }
+      if (error.status === 401 && path !== '/auth/login' && path !== '/auth/register') {
+        notifySessionExpired(requestVersion);
+      }
     }
-
     throw error;
   }
 }

@@ -1,4 +1,4 @@
-import { BookingSlot } from '@/types';
+import type { BookingSlot } from '@/types';
 
 const tomskDateFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Tomsk',
@@ -22,8 +22,8 @@ function tomskDateKey(value: Date): string {
 }
 
 // Календарь хранит именно день Томска, в виде даты с полуночью UTC.
-export function getTomskToday(): Date {
-  return new Date(`${tomskDateKey(new Date())}T00:00:00Z`);
+export function getTomskToday(now: number): Date {
+  return new Date(`${tomskDateKey(new Date(now))}T00:00:00Z`);
 }
 
 export function toDateKey(date: Date): string {
@@ -34,6 +34,7 @@ export function formatBookingDate(date: Date): string {
   return date.toLocaleDateString('ru-RU', {
     day: 'numeric',
     month: 'long',
+    year: 'numeric',
     timeZone: 'UTC',
   });
 }
@@ -122,4 +123,15 @@ export function getBookingSuggestions(
     if (suggestions.length >= 3) break;
   }
   return suggestions;
+}
+
+// Календарная дата хранится как полночь UTC. Смещение для границы суток
+// вычисляем через Asia/Tomsk независимо от часового пояса компьютера.
+export function tomskDayWindow(dateKey: string) {
+  const day = Date.parse(dateKey + 'T00:00:00Z');
+  function midnight(timestamp: number) {
+    const [hour, minute] = formatBookingTime(timestamp).split(':').map(Number);
+    return new Date(timestamp - (hour * 60 + minute) * MINUTE_MS).toISOString();
+  }
+  return { starts_at: midnight(day), ends_at: midnight(day + 24 * 60 * MINUTE_MS) };
 }

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { diagnoseServer } from '@/api/health';
 import {
   Button,
   Card,
@@ -31,6 +32,16 @@ export const ServerUnavailablePage: React.FC<ServerUnavailablePageProps> = ({
 }) => {
   const styles = useStyles();
   const authStyles = useAuthStyles();
+  const [diagnosis, setDiagnosis] = useState('Проверяем доступность сервера и базы данных…');
+  useEffect(() => {
+    let active = true;
+    diagnoseServer().then((text) => {
+      if (active) setDiagnosis(text);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
     <main className={authStyles.pageLayout}>
       <div className={authStyles.themeToolbar}>
@@ -42,8 +53,8 @@ export const ServerUnavailablePage: React.FC<ServerUnavailablePageProps> = ({
           Не удалось подключиться к платформе
         </Title2>
         <Text role="alert">{message}</Text>
-        <Text className={styles.description}>
-          Проверьте подключение к интернету или попробуйте немного позже.
+        <Text role="status" className={styles.description}>
+          {diagnosis}
         </Text>
         <Button
           className={styles.button}

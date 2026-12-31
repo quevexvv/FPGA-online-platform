@@ -37,7 +37,8 @@ Icarus Verilog 13.0 проверяет манифест с `language=systemveril
 Для аппаратного запуска скопируйте [манифест версии 2](../examples/systemverilog/manifest.json)
 и исходник в стандартную загрузку `incoming/<run_id>`, проставьте новый
 `run_id` и вызовите `fpga-dispatch submit --run-id <run_id> --mode hardware`.
-Действующий бэкенд продолжает формировать манифесты версии 1.
+Для отправки SystemVerilog бэкенд формирует манифест версии 2 с полем
+`language=systemverilog`. Для Verilog используется версия 1.
 На C5G этот манифест через обычный `submit` вернул `passed`,
 `hardware_verified=true` и `dout=0x00003`.
 

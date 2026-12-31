@@ -28,13 +28,13 @@ function buildLines(
   submitError: string | null,
   isConnectionLost: boolean,
   runError: string | null,
+  emptyHint: string,
 ): LogLine[] {
   const lines: LogLine[] = [];
 
   if (submitError) lines.push({ kind: 'error', text: submitError });
   if (!submitMessage && !run && !runError && !isConnectionLost) {
-    if (!submitError)
-      lines.push({ kind: 'muted', text: 'Напишите решение и нажмите «Отправить на проверку»' });
+    if (!submitError) lines.push({ kind: 'muted', text: emptyHint });
     return lines;
   }
   if (submitMessage) lines.push({ kind: 'info', text: submitMessage });
@@ -48,13 +48,22 @@ function buildLines(
   } else if (run.state === 'not_started') {
     lines.push({ kind: 'status', text: 'Проверка этого решения не запускалась' });
   } else if (run.state === 'queued') {
-    lines.push({ kind: 'status', text: 'В очереди на проверку' });
-  } else {
-    // Пройденные шаги
-    const states = getStepStates(run);
-    steps.forEach((label, index) => {
-      if (states[index] === 'done') lines.push({ kind: 'info', text: `${label}: успешно` });
+    lines.push({
+      kind: 'status',
+      text:
+        run.queue_position === null
+          ? 'В очереди на проверку'
+          : 'Место в очереди — ' + run.queue_position,
     });
+  } else {
+    if (run.mode === 'mock') {
+      lines.push({ kind: 'status', text: 'Демонстрационная проверка без платы, не засчитывается' });
+    } else {
+      const states = getStepStates(run);
+      steps.forEach((label, index) => {
+        if (states[index] === 'done') lines.push({ kind: 'info', text: `${label}: успешно` });
+      });
+    }
 
     if (run.state === 'running' && run.stage) {
       const seconds = Math.round(run.elapsed_seconds);
@@ -82,12 +91,7 @@ function buildLines(
           text: `Тест ${test.vector_index + 1}: din = ${test.din}, получено ${test.dout}, ожидалось ${test.expected_dout}`,
         });
       }
-      if (run.mode === 'mock') {
-        lines.push({
-          kind: 'status',
-          text: 'Демонстрационная проверка без платы, не засчитывается',
-        });
-      } else if (run.hardware_verified) {
+      if (run.mode === 'hardware' && run.hardware_verified) {
         lines.push({ kind: 'info', text: 'Проверено на плате' });
       }
     }
@@ -120,6 +124,7 @@ const useStyles = makeStyles({
     alignItems: 'baseline',
     gap: '16px',
     marginBottom: '12px',
+    flexWrap: 'wrap',
   },
   title: {
     margin: 0,
@@ -140,6 +145,8 @@ const useStyles = makeStyles({
 
 interface RunLogProps {
   run: RunStatus | null;
+  emptyHint: string;
+  isSubmitting: boolean;
   submitMessage: string | null;
   submitError: string | null;
   isConnectionLost: boolean;
@@ -151,6 +158,8 @@ interface RunLogProps {
 // «Терминал»: что происходит с отправленным решением, строка за строкой
 export const RunLog: React.FC<RunLogProps> = ({
   run,
+  emptyHint,
+  isSubmitting,
   submitMessage,
   submitError,
   isConnectionLost,
@@ -159,7 +168,9 @@ export const RunLog: React.FC<RunLogProps> = ({
   action,
 }) => {
   const styles = useStyles();
-  const lines = buildLines(run, submitMessage, submitError, isConnectionLost, runError);
+  const lines: LogLine[] = isSubmitting
+    ? [{ kind: 'info', text: 'Отправляем решение…' }]
+    : buildLines(run, submitMessage, submitError, isConnectionLost, runError, emptyHint);
 
   return (
     <div className={styles.terminal}>
@@ -176,7 +187,7 @@ export const RunLog: React.FC<RunLogProps> = ({
           </li>
         ))}
       </ul>
-      {run?.run_id && (
+      {!isSubmitting && run?.run_id && (
         <ul className={styles.lines} aria-label="Журналы проверки">
           <RunDiagnosticLogs run={run} logsState={logsState} />
         </ul>

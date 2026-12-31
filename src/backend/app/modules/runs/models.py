@@ -38,3 +38,11 @@ class PendingCleanup(Base):
 
     run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id"), primary_key=True)
     retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RunSample(Base):
+    __tablename__ = "run_samples"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id"), primary_key=True)
+    seq: Mapped[int] = mapped_column(primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)

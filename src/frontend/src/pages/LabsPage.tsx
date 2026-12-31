@@ -4,6 +4,8 @@ import {
   makeStyles,
   mergeClasses,
   Spinner,
+  ToggleButton,
+  Badge,
   Table,
   TableBody,
   TableCell,
@@ -12,6 +14,8 @@ import {
   TableRow,
   tokens,
 } from '@fluentui/react-components';
+import { useAssignments } from '@/hooks/useAssignments';
+import { useAuth } from '@/auth/AuthContext';
 import { getLabs } from '@/api/labs';
 import { describeApiError } from '@/api/errorMessages';
 import { LabKind, LabSummary } from '@/types';
@@ -46,6 +50,11 @@ const useStyles = makeStyles({
     overflow: 'hidden',
   },
   titleContainer: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: '8px 16px',
     padding: '24px 32px 16px 32px',
     flexShrink: 0,
   },
@@ -97,6 +106,7 @@ const useStyles = makeStyles({
     fontSize: '15px',
     color: tokens.colorNeutralForeground1,
   },
+  assignment: { marginTop: '6px' },
   labSubtitle: {
     fontSize: '13px',
     color: tokens.colorNeutralForeground2,
@@ -122,6 +132,10 @@ const useStyles = makeStyles({
 
 export const LabsPage: React.FC = () => {
   const styles = useStyles();
+
+  const { user } = useAuth();
+  const assignments = useAssignments(user?.role === 'student');
+  const [onlyAssigned, setOnlyAssigned] = useState(false);
 
   // null — список ещё не пришёл
   const [labs, setLabs] = useState<LabSummary[] | null>(null);
@@ -153,6 +167,8 @@ export const LabsPage: React.FC = () => {
     setReloadCount((count) => count + 1);
   };
 
+  const assigned = labs?.filter((lab) => assignments.ids?.has(lab.id)) ?? [];
+  const filtered = onlyAssigned && assigned.length > 0;
   // Колонки таблицы: подпись и доля ширины (в сумме 100%)
   const columns = [
     { key: 'title', label: '№ / НАЗВАНИЕ', width: '27%' },
@@ -168,6 +184,24 @@ export const LabsPage: React.FC = () => {
         {/* Заголовок */}
         <div className={styles.titleContainer}>
           <h1 className={styles.title}>Список лабораторных работ</h1>
+          {assignments.error ? (
+            <div role="status">
+              Назначения недоступны. {assignments.error}{' '}
+              <Button size="small" onClick={assignments.retry}>
+                Повторить
+              </Button>
+            </div>
+          ) : (
+            assigned.length > 0 && (
+              <ToggleButton
+                appearance={filtered ? 'primary' : 'secondary'}
+                checked={filtered}
+                onClick={() => setOnlyAssigned(!filtered)}
+              >
+                Назначены мне ({assigned.length})
+              </ToggleButton>
+            )
+          )}
         </div>
 
         {error ? (
@@ -200,12 +234,17 @@ export const LabsPage: React.FC = () => {
               </TableHeader>
 
               <TableBody>
-                {labs.map((lab) => (
+                {(filtered ? assigned : labs).map((lab) => (
                   <TableRow key={lab.id} className={styles.row}>
                     {/* Название */}
                     <TableCell className={styles.cell}>
                       <div className={styles.labTitle}>{lab.title}</div>
                       <div className={styles.labSubtitle}>{kindLabels[lab.kind]}</div>
+                      {assignments.ids?.has(lab.id) && (
+                        <Badge className={styles.assignment} appearance="tint" color="brand">
+                          Назначено
+                        </Badge>
+                      )}
                     </TableCell>
 
                     {/* Описание */}

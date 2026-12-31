@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Field, makeStyles, Select, Spinner, tokens } from '@fluentui/react-components';
+import { BoardSchedule } from '@/components/booking/BoardSchedule';
 import { BookingDialog } from '@/components/booking/BookingDialog';
 import { SessionCard } from '@/components/booking/SessionCard';
 import { MyBookingCard } from '@/components/booking/MyBookingCard';
@@ -14,7 +15,7 @@ import {
 } from '@/components/booking/bookingTime';
 import { getBookingLabs } from '@/api/bookings';
 import { describeApiError } from '@/api/errorMessages';
-import { useBoardStatus } from '@/hooks/useBoardStatus';
+import { useBoardStatus, useServerNow } from '@/hooks/useBoardStatus';
 import { useCurrentBooking } from '@/hooks/useCurrentBooking';
 import { useBookingSlots } from '@/hooks/useBookingSlots';
 import { labLockReason } from '@/components/labs/labLockReason';
@@ -64,6 +65,7 @@ const useStyles = makeStyles({
 });
 
 interface BookingAvailabilityProps {
+  now: number;
   lab: BookingLab;
   canBook: boolean;
   onBooked: (booking: OwnBooking) => void;
@@ -73,14 +75,16 @@ interface BookingAvailabilityProps {
 // Выбор лабораторной меняет доступные интервалы и сбрасывает прежний выбор.
 const BookingAvailability: React.FC<BookingAvailabilityProps> = ({
   lab,
+  now,
   canBook,
   onBooked,
   onConflict,
 }) => {
   const styles = useStyles();
   const { user } = useAuth();
-  const [today] = useState(getTomskToday);
-  const { slots, error, retry } = useBookingSlots(toDateKey(today), lab.lab_id);
+  const today = getTomskToday(now);
+  const minute = Math.ceil(now / 60000);
+  const { slots, error, retry } = useBookingSlots(toDateKey(today), lab.lab_id, minute);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [initialSuggestion, setInitialSuggestion] = useState<BookingSuggestion | null>(null);
@@ -154,6 +158,7 @@ const BookingAvailability: React.FC<BookingAvailabilityProps> = ({
 
       <BookingDialog
         open={isDialogOpen}
+        now={now}
         lab={lab}
         initialSuggestion={initialSuggestion}
         canBook={allowed}
@@ -176,6 +181,7 @@ export const BookingPage: React.FC = () => {
   const styles = useStyles();
   const own = useCurrentBooking();
   const board = useBoardStatus();
+  const now = useServerNow(board.clock);
   const [notice, setNotice] = useState<{ message: string; error: boolean } | null>(null);
   const [labs, setLabs] = useState<BookingLab[] | null>(null);
   const [labId, setLabId] = useState('');
@@ -260,6 +266,7 @@ export const BookingPage: React.FC = () => {
         <MyBookingCard
           key={own.booking.booking_id}
           booking={own.booking}
+          now={now}
           labTitle={labs?.find((item) => item.lab_id === own.booking?.lab_id)?.title}
           disabled={own.isChecking || own.error !== null}
           onChanged={handleBookingChanged}
@@ -299,8 +306,11 @@ export const BookingPage: React.FC = () => {
               ))}
             </Select>
           </Field>
-          {lab ? (
+          {now === null ? (
+            <p role="status">Ожидаем время сервера для загрузки календаря.</p>
+          ) : lab ? (
             <BookingAvailability
+              now={now}
               key={lab.lab_id}
               lab={lab}
               canBook={!own.error && !own.isChecking}
@@ -311,6 +321,9 @@ export const BookingPage: React.FC = () => {
             <p className={styles.notice}>Сейчас нет лабораторных, доступных для бронирования.</p>
           )}
         </>
+      )}
+      {now !== null && (
+        <BoardSchedule today={toDateKey(getTomskToday(now))} bookingId={own.booking?.booking_id} />
       )}
     </div>
   );

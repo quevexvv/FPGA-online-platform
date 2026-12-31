@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.auth.router import get_current_user, require_csrf
+from app.modules.runs.samples import After, PageSize, SamplePage, sample_page
 from app.modules.runs.schemas import PublicLogs, RunPublic
 from app.modules.runs.service import get_logs, get_run
 from app.modules.submissions import service
@@ -109,3 +110,15 @@ def download_source(submission_id: UUID, user: CurrentUser, db: Db):
 @router.get("/submissions/{submission_id}/logs", response_model=PublicLogs)
 def logs(submission_id: UUID, user: CurrentUser, db: Db):
     return get_logs(db, user.id, submission_id)
+
+
+@router.get("/submissions/{submission_id}/run/samples", response_model=SamplePage)
+def samples(
+    submission_id: UUID,
+    run_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    after: After = 0,
+    limit: PageSize = 200,
+):
+    return sample_page(db, user.id, submission_id, run_id, after, limit)

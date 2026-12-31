@@ -91,12 +91,20 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onThemeToggle }) => 
   };
 
   // Вкладки шапки: адрес страницы и подпись
-  const navItems = [
-    { to: '/labs', label: 'Лабораторные' },
-    { to: '/workspace', label: 'Рабочее пространство' },
-    { to: '/booking', label: 'Бронь' },
-    { to: '/history', label: 'История' },
-  ];
+  const navItems =
+    user?.role === 'teacher'
+      ? [
+          { to: '/teacher/groups', label: 'Группы' },
+          { to: '/teacher/labs', label: 'Мои лабораторные' },
+          { to: '/teacher/board', label: 'Стенд' },
+          { to: '/teacher/history', label: 'История' },
+        ]
+      : [
+          { to: '/labs', label: 'Лабораторные' },
+          { to: '/workspace', label: 'Рабочее пространство' },
+          { to: '/booking', label: 'Бронь' },
+          { to: '/history', label: 'История' },
+        ];
 
   return (
     <>
@@ -128,6 +136,7 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onThemeToggle }) => 
           <Button
             appearance="subtle"
             icon={<SignOut24Regular />}
+            data-leave-editor
             onClick={handleSignOut}
             disabled={isSigningOut}
             type="button"

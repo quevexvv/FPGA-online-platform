@@ -17,6 +17,7 @@ from app.integrations.fpga.client import DispatcherClient, DispatchError
 from app.integrations.fpga.delivery import delivery_lock
 from app.integrations.fpga.package import LabBindings, read_bindings
 from app.integrations.fpga.runner import advance_run, positive_seconds
+from app.integrations.fpga.samples import capture, wait_for_samples
 from app.modules.bookings.board import heartbeat
 from app.modules.labs.models import RunVersion
 from app.modules.runs.models import PendingCleanup, Run
@@ -80,6 +81,8 @@ def cleanup_step(engine, client):
             return
         run_id = entry.run_id
         entry.retry_at = now + timedelta(minutes=1)
+    with Session(engine) as db, db.begin():
+        capture(db, client.jobs_root, run_id, before_cleanup=True)
     client.cleanup(run_id)
     with Session(engine) as db, db.begin():
         entry = db.get(PendingCleanup, run_id)
@@ -102,6 +105,7 @@ def main():
     engine = create_database_engine(get_settings())
     try:
         while True:
+            step = None
             try:
                 cleanup_step(engine, client)
             except (DispatchError, OSError, ValueError, SQLAlchemyError) as exc:
@@ -117,7 +121,10 @@ def main():
                     # Poll interval also bounds retries while another operator owns the board.
             except (DispatchError, OSError, ValueError, SQLAlchemyError) as exc:
                 logger.warning("Queue will retry: %s", type(exc).__name__)
-            time.sleep(args.poll_interval)
+            if step and step[1] == "running":
+                wait_for_samples(engine, client.jobs_root, step[0], args.poll_interval)
+            else:
+                time.sleep(args.poll_interval)
     finally:
         engine.dispose()
 

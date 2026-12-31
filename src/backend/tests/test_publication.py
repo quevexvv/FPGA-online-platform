@@ -170,3 +170,63 @@ def test_template_policy_and_publication_lifecycle(school):
     assert http.post(url + "/publish", headers=headers, json=rev).status_code == 200
     login("student")
     assert http.get(lab + "/policy").status_code == 403
+
+
+def test_author_can_try_draft_and_published_versions_in_shared_queue(school, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+
+    from app.modules.auth.repository import find_user
+    from app.modules.bookings import service
+
+    http, login, root = school
+    h = login("teacher")
+    content = lesson()
+    draft = http.post("/teacher/labs", json=content, headers=h).json()
+    lab_id = draft["lab_id"]
+    url = f"/teacher/labs/{lab_id}"
+    version = draft["draft_id"]
+    data = {"source_code": "module student_top; endmodule", "version_id": version}
+    assert http.post(url + "/trials", json=data, headers=h).status_code == 409
+    assert http.post(url + "/trials", json=data).status_code == 403
+    now = datetime.now(timezone.utc)
+    start = now + timedelta(minutes=1)
+    window = {"starts_at": start.isoformat(), "ends_at": (start + timedelta(minutes=6)).isoformat()}
+    assert http.post(url + "/trial-bookings", json=window, headers=h).status_code == 201
+    student = login("student")
+    assert http.post(url + "/trials", json=data, headers=student).status_code == 403
+    assert http.post(url + "/trial-bookings", json=window, headers=student).status_code == 403
+    first = http.get("/me/labs").json()[0]["lab_id"]
+    assert http.post(f"/labs/{first}/bookings", json=window, headers=student).status_code == 409
+    h = login("teacher")
+    monkeypatch.setattr(service, "now_utc", lambda: start)
+    assert http.post(url + "/trials", json={**data, "version_id": str(uuid4())},
+                     headers=h).status_code == 409
+    response = http.post(url + "/trials", json=data, headers=h)
+    assert response.status_code == 201
+    attempt = response.headers["location"]
+    assert http.get(f"/labs/{lab_id}").status_code == 404
+    assert (root / f"lab-{version}.json").exists()
+    assert http.get(attempt + "/run").json()["queue_position"] == 1
+    assert http.get(attempt + "/logs").status_code == 200
+    assert http.post(url + "/publish", json={"draft_id": version}, headers=h).status_code == 200
+    content["title"] = "Draft B"
+    updated = http.put(url, json={"draft_id": version, "content": content}, headers=h).json()
+    for selected in (version, updated["draft_id"]):
+        response = http.post(url + "/trials", json={**data, "version_id": selected}, headers=h)
+        assert response.status_code == 201
+        run_id = UUID(http.get(response.headers["location"] + "/run").json()["run_id"])
+        with http.app.state.session_factory() as db:
+            package = prepare_package(db, run_id, LabBindings(schema_version=1, labs={}))
+        assert package.manifest["test_set"] == f"lab-{selected}"
+    rows = http.get("/submissions").json()
+    assert len(rows) == 3 and all(row["is_trial"] for row in rows)
+    assert http.get(f"/labs/{lab_id}").json()["status"] == "not_started"
+    login("student")
+    assert http.get(attempt).status_code == 404
+    assert http.get("/submissions").json() == []
+    with http.app.state.session_factory() as db, db.begin():
+        find_user(db, "fpga-demo-student@example.com").role = "teacher"
+    other = login("student")
+    assert http.post(url + "/trial-bookings", json=window, headers=other).status_code == 404
+    assert http.post(url + "/trials", json=data, headers=other).status_code == 404

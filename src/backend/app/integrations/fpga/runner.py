@@ -22,6 +22,7 @@ from app.integrations.fpga.delivery import (
 )
 from app.integrations.fpga.logs import read_public_logs
 from app.integrations.fpga.package import LabBindings, prepare_package, read_bindings
+from app.integrations.fpga.samples import capture, wait_for_samples
 from app.modules.bookings.models import Booking, RunBooking
 from app.modules.bookings.service import now_utc
 from app.modules.labs.models import RunVersion
@@ -108,6 +109,7 @@ def sync_run(engine: Engine, client: DispatcherClient, run_id: UUID) -> str:
     result = client.result(run_id, mode) if status.state == "finished" else None
     logs = read_public_logs(client.jobs_root, run_id)
     with Session(engine) as db, db.begin():
+        capture(db, client.jobs_root, run_id)
         if logs:
             stored = db.get(Run, run_id)
             stored.public_logs = {**(stored.public_logs or {}), **logs}
@@ -189,7 +191,9 @@ def main() -> int:
                     file=sys.stderr,
                 )
                 return 2
-            time.sleep(min(args.poll_interval, remaining))
+            wait_for_samples(
+                engine, client.jobs_root, args.run_id, min(args.poll_interval, remaining)
+            )
     finally:
         engine.dispose()
 

@@ -1,6 +1,7 @@
 `timescale 1ns/1ps
 module tb_fpga_wrapper;
 parameter integer COMBINATIONAL = 0;
+parameter integer LAB2 = 0, ZERO_OUTPUT = 0;
 localparam BIT_NS = 16 * 20;
 reg clk = 0, rx = 1;
 wire tx;
@@ -50,10 +51,34 @@ task exchange;
         #(BIT_NS * 2);
     end
 endtask
+task sample_led;
+    input [63:0] reply;
+    begin
+        exchange("1Q0000\n", ZERO_OUTPUT ? "1D00000\n" : reply);
+        $display("LED 0x%05x", led);
+    end
+endtask
 initial begin #10000000; $fatal(1, "Wrapper watchdog"); end
 initial begin
     #(BIT_NS * 3 + 7);
     exchange("1R0000\n", "1K00000\n");
+    if (LAB2) begin
+        exchange("1I0000\n", "1K00000\n");
+        exchange("1S0000\n", "1K00000\n");
+        sample_led("1D00001\n");
+        exchange("1I0000\n", "1K00000\n");
+        exchange("1S0001\n", "1K00000\n");
+        sample_led("1D00002\n");
+        exchange("1S0001\n", "1K00000\n");
+        sample_led("1D00004\n");
+        exchange("1S0001\n", "1K00000\n");
+        sample_led("1D00008\n");
+        exchange("1I0001\n", "1K00000\n");
+        exchange("1S0001\n", "1K00000\n");
+        sample_led("1D00004\n");
+        if (edges != 4 || reset_edges != 2) $fatal(1, "Lab 2 edge mismatch");
+        $finish;
+    end
     exchange("1I0001\n", "1K00000\n");
     exchange("1S0000\n", "1K00000\n");
     exchange("1S0003\n", "1K00000\n");

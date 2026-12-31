@@ -1,10 +1,12 @@
 import React from 'react';
 import { makeStyles, mergeClasses } from '@fluentui/react-components';
+import type { Reading } from './runFrames';
 import boardImage from '@/assets/fpga-board.svg';
 import {
   BOARD_HEIGHT,
   BOARD_WIDTH,
   BoardState,
+  ExpectedState,
   isBitSet,
   isLedMismatch,
   LedPin,
@@ -29,16 +31,26 @@ const useStyles = makeStyles({
   },
 });
 
-// Один светодиод: тусклый, когда выключен, и со свечением, когда горит
-const Led: React.FC<{ led: LedPin; state: BoardState | null }> = ({ led, state }) => {
-  const isOn = state !== null && isBitSet(state.dout, led.bit);
-  const isMismatch = state !== null && isLedMismatch(state, led);
+type DisplayState = BoardState | ExpectedState | Reading | null;
+
+// В эталоне серым отмечаем выходы без требования. В результате видны все измеренные биты.
+const Led: React.FC<{ led: LedPin; state: DisplayState }> = ({ led, state }) => {
+  const unspecified = state?.dout === null && !isBitSet(state.mask, led.bit);
+  const isOn =
+    !!state && !unspecified && isBitSet(state.dout === null ? state.expected : state.dout, led.bit);
+  const isMismatch = state?.dout != null && state.expected !== null && isLedMismatch(state, led);
   const colors = ledColors[led.color];
 
-  // Подсказка при наведении: что горит и что ожидалось
-  let hint = `${led.name}: ${isOn ? 'горит' : 'не горит'}`;
-  if (state && !isBitSet(state.mask, led.bit)) hint += ', не проверяется';
-  else if (isMismatch) hint += `, ожидалось: ${isOn ? 'не горит' : 'горит'}`;
+  let hint = led.name + ': ';
+  if (!state) hint += 'нет данных';
+  else if (unspecified) hint += 'состояние не задано';
+  else if (state.dout === null) hint += isOn ? 'должен гореть' : 'должен быть погашен';
+  else {
+    hint += isOn ? 'горит' : 'не горит';
+    if (state.mask === null) hint += ', измерение без оценки';
+    else if (!isBitSet(state.mask, led.bit)) hint += ', не проверяется';
+    else if (isMismatch) hint += isOn ? ', должен быть погашен' : ', должен гореть';
+  }
 
   return (
     <g>
@@ -71,7 +83,7 @@ const Led: React.FC<{ led: LedPin; state: BoardState | null }> = ({ led, state }
         y={LED_Y - 0.5}
         width={7}
         height={11}
-        fill={isOn ? colors.on : colors.off}
+        fill={unspecified ? '#85898F' : isOn ? colors.on : colors.off}
         stroke="white"
       />
       {/* Блик, чтобы светодиод выглядел объёмным */}
@@ -100,13 +112,13 @@ const Led: React.FC<{ led: LedPin; state: BoardState | null }> = ({ led, state }
 };
 
 // Один переключатель: рычажок вверху — 1, внизу — 0
-const Switch: React.FC<{ pin: SwitchPin; state: BoardState | null }> = ({ pin, state }) => {
+const Switch: React.FC<{ pin: SwitchPin; state: DisplayState }> = ({ pin, state }) => {
   const isOn = state !== null && isBitSet(state.din, pin.bit);
   const knobY = isOn ? SWITCH_Y : SWITCH_Y + 20;
 
   return (
     <g>
-      <title>{`${pin.name}: ${isOn ? 1 : 0}`}</title>
+      <title>{pin.name + ': ' + (state ? Number(isOn) : 'нет данных')}</title>
       {/* Прорезь закрывает рычажок, нарисованный на картинке, и мы рисуем свой */}
       <rect x={pin.x - 8} y={SWITCH_Y} width={16} height={40} fill="#848484" />
       <rect x={pin.x - 7} y={knobY} width={14} height={20} fill="black" />
@@ -127,21 +139,35 @@ const Switch: React.FC<{ pin: SwitchPin; state: BoardState | null }> = ({ pin, s
 };
 
 // Описание для скринридера: картинку он не видит, поэтому пересказываем её словами
-function describeBoard(state: BoardState | null): string {
+function describeBoard(state: DisplayState): string {
   if (!state) return 'Отладочная плата с ПЛИС. Результата тестов пока нет';
   const switchBits = switches.map((pin) => (isBitSet(state.din, pin.bit) ? 1 : 0)).join('');
+  if (state.dout === null) {
+    const lit = leds.filter((led) => isBitSet(state.expected & state.mask, led.bit));
+    const unspecified = leds.filter((led) => !isBitSet(state.mask, led.bit));
+    return [
+      'Ожидаемое состояние. Входы SW9–SW0: ' + switchBits,
+      'Должны гореть: ' + (lit.map((led) => led.name).join(', ') || 'нет'),
+      unspecified.length ? 'Не заданы: ' + unspecified.map((led) => led.name).join(', ') : '',
+    ]
+      .filter(Boolean)
+      .join('. ');
+  }
   const litLeds = leds.filter((led) => isBitSet(state.dout, led.bit)).map((led) => led.name);
+  if (state.expected === null) {
+    return `Измерение без оценки. Входы SW9–SW0: ${switchBits}. Горят: ${litLeds.join(', ') || 'ни один светодиод'}`;
+  }
   const mismatches = mismatchedLeds(state);
   return [
     `Переключатели SW9–SW0: ${switchBits}`,
     `Горят: ${litLeds.length > 0 ? litLeds.join(', ') : 'ни один светодиод'}`,
-    mismatches.length > 0 ? `Не совпали: ${mismatches.join(', ')}` : 'Все светодиоды как ожидалось',
+    mismatches.length > 0 ? `Не совпали: ${mismatches.join(', ')}` : 'Проверяемые выходы совпали',
   ].join('. ');
 }
 
 interface FpgaBoardProps {
   // Состояние в выбранном тесте; null — плата «выключена», тестов ещё нет
-  state: BoardState | null;
+  state: DisplayState;
   className?: string;
 }
 

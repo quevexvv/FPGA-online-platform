@@ -1,5 +1,5 @@
 import { User } from '@/types';
-import { ApiConnectionError, ApiError, apiRequest, csrfStorage } from './client';
+import { ApiConnectionError, ApiError, apiRequest } from './client';
 
 function isUser(value: unknown): value is User {
   if (typeof value !== 'object' || value === null) return false;
@@ -35,7 +35,7 @@ interface LoginResult {
 }
 
 // Вход: сервер ставит cookie сессии, а CSRF-токен присылает в ответе
-export async function login(email: string, password: string): Promise<User> {
+export async function login(email: string, password: string): Promise<LoginResult> {
   const result = await apiRequest<LoginResult>('/auth/login', {
     method: 'POST',
     body: { email, password },
@@ -43,8 +43,7 @@ export async function login(email: string, password: string): Promise<User> {
   if (!result || typeof result.csrf_token !== 'string' || !result.csrf_token)
     throw new ApiConnectionError('invalid-response');
   const user = requireUser(result.user);
-  csrfStorage.set(result.csrf_token);
-  return user;
+  return { user, csrf_token: result.csrf_token };
 }
 
 // Текущий пользователь по cookie сессии. null — если не вошёл или сессия истекла
@@ -72,9 +71,5 @@ export async function updateStudyGroup(group: string | null): Promise<User> {
 
 // Выход. CSRF-токен apiRequest подставит сам, даже в новой вкладке
 export async function logout(): Promise<void> {
-  try {
-    await apiRequest<void>('/auth/logout', { method: 'POST', withCsrf: true });
-  } finally {
-    csrfStorage.clear();
-  }
+  await apiRequest<void>('/auth/logout', { method: 'POST', withCsrf: true });
 }
