@@ -29,6 +29,19 @@ cmp quartus/wrapper_base.qsf "$work/quartus/wrapper_base.qsf"
 cmp quartus/wrapper.sdc "$work/quartus/wrapper.sdc"
 cmp testsets/counter-v1.json "$work/test-set.json"
 grep -Fxq 'set_global_assignment -name VERILOG_FILE ../../input/src/student_top.v' "$work/quartus/job.qsf"
+[[ ! -e $work/quartus/c5g-hex.qsf && ! -e $work/hdl/light_show.v ]]
+
+upload light-show
+jq '.test_set="light-show-v1"' examples/manifest.json > "$input/manifest.json"
+cp -- examples/light-show/student_top.v "$input/src/student_top.v"
+bash scripts/prepare-job.sh "$input" "$work" "$id"
+cmp testsets/light-show-v1.json "$work/test-set.json"
+cmp quartus/c5g-hex.qsf "$work/quartus/c5g-hex.qsf"
+cmp hdl/light_show.v "$work/hdl/light_show.v"
+grep -Fxq 'source c5g-hex.qsf' "$work/quartus/job.qsf"
+grep -Fxq 'set_global_assignment -name VERILOG_MACRO "C5G_LIGHT_SHOW=1"' "$work/quartus/job.qsf"
+grep -Fxq 'set_global_assignment -name VERILOG_FILE ../hdl/light_show.v' "$work/quartus/job.qsf"
+grep -Fq 'hex0[*] hex1[*] hex2[*] hex3[*]' "$work/quartus/wrapper.sdc"
 
 upload systemverilog
 mv -- "$input/src/student_top.v" "$input/src/unused.v"

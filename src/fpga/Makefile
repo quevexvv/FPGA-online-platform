@@ -143,7 +143,7 @@ test-contract:
 	@bash tests/contract.sh
 
 .PHONY: test-clock test-hdl test-jtag-snapshot
-test-hdl: test-simulator test-led test-clock test-clock-board test-uart-rx test-uart-tx test-uart-commands test-dut-control test-wrapper test-jtag-snapshot test-lab2
+test-hdl: test-simulator test-led test-clock test-clock-board test-uart-rx test-uart-tx test-uart-commands test-dut-control test-wrapper test-jtag-snapshot test-lab2 test-light-show
 
 test-jtag-snapshot:
 	@mkdir -p build
@@ -151,6 +151,15 @@ test-jtag-snapshot:
 	$(VVP) build/tb_jtag_snapshot
 
 WRAPPER_HDL := hdl/fpga_wrapper.v hdl/dut_control.v hdl/clock_burst.v hdl/uart_service.v hdl/uart_commands.v hdl/uart_rx.v hdl/uart_tx.v
+.PHONY: test-light-show
+test-light-show:
+	@mkdir -p build
+	jq -e 'length == 96 and all(.[]; (.steps == 0 or .steps == 1) and .reset_before == (.vector_index == 0) and .mask == "0x3ffff")' testsets/light-show-v1.json >/dev/null
+	jq -r '.[] | ["0" + .din[2:], .steps, .expected_dout[2:]] | @tsv' testsets/light-show-v1.json > build/light-show.txt
+	$(IVERILOG) -g2001 -Wall -DC5G_LIGHT_SHOW -s tb_light_show -o build/tb_light_show \
+		tests/tb_light_show.v $(WRAPPER_HDL) hdl/light_show.v examples/light-show/student_top.v
+	$(VVP) build/tb_light_show
+
 .PHONY: test-lab2
 test-lab2:
 	@mkdir -p build
